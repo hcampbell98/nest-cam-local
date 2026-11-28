@@ -71,6 +71,7 @@ export interface UsbTransport {
   bulkOut?(endpointNumber: number, data: Uint8Array): Promise<number>;
   bulkIn?(endpointNumber: number, length: number): Promise<Uint8Array>;
   clearHalt?(direction: 'in' | 'out', endpointNumber: number): Promise<void>;
+  canUseFastBulk?(): { ok: boolean; reason?: string };
 }
 
 export function isWebUsbSupported(): boolean {
@@ -91,6 +92,7 @@ export async function requestAmbarellaDevice(): Promise<USBDevice> {
 export class WebUsbTransport implements UsbTransport {
   private readonly device: USBDevice;
   private claimedInterface: number | null = null;
+  private claimError: string | null = null;
 
   constructor(device: USBDevice) {
     this.device = device;
@@ -177,15 +179,38 @@ export class WebUsbTransport implements UsbTransport {
      * handle to route EP0 transfers reliably.
      */
     const ifaces = this.device.configuration?.interfaces ?? [];
+    this.claimError = null;
     if (ifaces.length > 0) {
       const ifaceNum = ifaces[0].interfaceNumber;
       try {
         await this.device.claimInterface(ifaceNum);
         this.claimedInterface = ifaceNum;
-      } catch {
+      } catch (err) {
         this.claimedInterface = null;
+        this.claimError = err instanceof Error ? err.message : String(err);
       }
     }
+  }
+
+  canUseFastBulk(): { ok: boolean; reason?: string } {
+    if (this.claimedInterface === null) {
+      return {
+        ok: false,
+        reason: this.claimError
+          ? `USB interface could not be claimed (${this.claimError})`
+          : 'no USB interface claimed for EP1 bulk transfers',
+      };
+    }
+    const report = this.getDescriptorReport();
+    const hasOut1 = report.bulkOutEndpoints.some((ep) => ep.endpointNumber === 1);
+    const hasIn1 = report.bulkInEndpoints.some((ep) => ep.endpointNumber === 1);
+    if (!hasOut1 || !hasIn1) {
+      return {
+        ok: false,
+        reason: 'USB descriptors do not expose EP1 bulk IN/OUT endpoints',
+      };
+    }
+    return { ok: true };
   }
 
   async close(): Promise<void> {
@@ -346,6 +371,10 @@ export class MockUsbTransport implements UsbTransport {
 
   async close(): Promise<void> {
     this.opened = false;
+  }
+
+  canUseFastBulk(): { ok: boolean; reason?: string } {
+    return { ok: true };
   }
 
   async controlIn(

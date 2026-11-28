@@ -283,8 +283,9 @@ function renderOsUsbHelp(): string {
     return `
       <details ${forceOpen}>
         <summary>Linux USB permissions (one-time udev rule)</summary>
-        <pre class="snippet" style="margin-top:0.5rem">echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="4255", ATTR{idProduct}=="0001", MODE="0660", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/99-ambarella-dfu.rules
+        <pre class="snippet" style="margin-top:0.5rem">echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="4255", ATTR{idProduct}=="0001", MODE="0666", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-ambarella-dfu.rules
 sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</pre>
+        <p class="hint" style="margin-top:0.35rem">Unplug the camera and reconnect it in DFU mode after applying the rule.</p>
       </details>`;
   }
   return '';

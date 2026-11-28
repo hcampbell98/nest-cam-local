@@ -105,6 +105,7 @@ export interface BootOptions {
   cmdline?: string;
   pipelineDepth?: number;
   useFastBulk?: boolean;
+  fastPingTimeoutMs?: number;
   skipDelays?: boolean;
   onLog?: (msg: string) => void;
   onProgress?: (progress: TransferProgress) => void;
@@ -112,6 +113,20 @@ export interface BootOptions {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 export class AmbarellaLoader {
@@ -468,8 +483,17 @@ export class AmbarellaLoader {
     log('Initializing Ambarella A5s DDR memory controller...');
     await this.initDdr(opts.skipDelays ?? false);
 
-    const useFast =
+    let useFast =
       opts.useFastBulk !== false && Boolean(this.transport.bulkOut && this.transport.bulkIn);
+    if (useFast && this.transport.canUseFastBulk) {
+      const check = this.transport.canUseFastBulk();
+      if (!check.ok) {
+        log(
+          `Fast EP1 Bulk-OUT unavailable (${check.reason ?? 'unsupported'}); falling back to legacy EP0 upload.`,
+        );
+        useFast = false;
+      }
+    }
     const testWords = useFast ? 256 : 1000;
 
     log(`Running DDR read/write integrity test (${testWords} words)...`);
@@ -487,7 +511,13 @@ export class AmbarellaLoader {
       if (!opts.skipDelays) {
         await sleep(50);
       }
-      const [id] = await this.fastCmd(FAST_CMD_PING, 0, 0);
+      log(`Fast loader started at 0x${FAST_LOADER_ADDR.toString(16)}; waiting for EP1 PING reply...`);
+      const pingTimeoutMs = opts.fastPingTimeoutMs ?? 5000;
+      const [id] = await withTimeout(
+        this.fastCmd(FAST_CMD_PING, 0, 0),
+        pingTimeoutMs,
+        `Fast EP1 Bulk-OUT loader did not respond to PING within ${pingTimeoutMs} ms. Unplug the camera, re-enter DFU mode, disable "Fast EP1 Bulk-OUT upload" under Advanced Options, and try again.`,
+      );
       log(`Fast EP1 Bulk-OUT loader online (id=0x${id.toString(16)}). Streaming images with hardware CRC32...`);
 
       const bldCrc = await this.fastLoadBuffer(A5S_BLD_ADDR, opts.bld, 'v312-bld.bin', (s) =>
