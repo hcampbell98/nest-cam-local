@@ -331,4 +331,46 @@ describe('Ambarella A5s WebUSB DFU loader', () => {
     /* Verify final exec jump */
     expect(mock.execCalls).toEqual([{ addr: A5S_BLD_ADDR }]);
   });
+
+  it('automatically falls back to legacy EP0 upload when transport reports fast bulk unavailable', async () => {
+    const mock = new MockUsbTransport();
+    await mock.open();
+    mock.canUseFastBulk = () => ({ ok: false, reason: 'USB interface could not be claimed' });
+    const loader = new AmbarellaLoader(mock);
+    const logs: string[] = [];
+
+    await loader.bootLinuxFlasher({
+      bld: new Uint8Array(0x2500),
+      hal: new Uint8Array(0x100),
+      zImage: new Uint8Array(0x400),
+      initrd: new Uint8Array(0x100),
+      pipelineDepth: 8,
+      useFastBulk: true,
+      skipDelays: true,
+      onLog: (m) => logs.push(m),
+    });
+
+    expect(mock.bulkWriteCount).toBe(0);
+    expect(mock.execCalls).toEqual([{ addr: A5S_BLD_ADDR }]);
+    expect(logs.some((l) => l.includes('falling back to legacy EP0 upload'))).toBe(true);
+  });
+
+  it('times out with an actionable error if the fast EP1 loader stalls on PING', async () => {
+    const mock = new MockUsbTransport();
+    await mock.open();
+    mock.bulkIn = () => new Promise<Uint8Array>(() => {});
+    const loader = new AmbarellaLoader(mock);
+
+    await expect(
+      loader.bootLinuxFlasher({
+        bld: new Uint8Array(0x2500),
+        hal: new Uint8Array(0x100),
+        zImage: new Uint8Array(0x400),
+        initrd: new Uint8Array(0x100),
+        useFastBulk: true,
+        fastPingTimeoutMs: 30,
+        skipDelays: true,
+      }),
+    ).rejects.toThrow(/Fast EP1 Bulk-OUT loader did not respond to PING.*disable "Fast EP1 Bulk-OUT upload"/i);
+  });
 });
