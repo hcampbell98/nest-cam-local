@@ -2124,6 +2124,12 @@ static void sample_preview(int fd, ae_state_t *ae, nv_state_t *nv,
         }
     }
 
+    /* Classify visible vs 850nm IR illuminant via DSP CFA tile stats (~1 Hz in Night mode) */
+    if (nv->active && nv->aaa_stats_ready && (ae->step_count % 3) == 0) {
+        isp_classify_illuminant(fd, &nv->illuminant,
+                                &nv->illum_vis_pct, &nv->illum_warm_pct);
+    }
+
     /* Automatic Day <-> Night switching with hysteresis and anti-oscillation cooldown */
     if (nv->mode == NV_MODE_AUTO) {
         if (!nv->active) {
@@ -2138,25 +2144,21 @@ static void sample_preview(int fd, ae_state_t *ae, nv_state_t *nv,
                 nv->dark_ticks--;
             }
         } else {
-            /* Classify visible vs 850nm IR illuminant via DSP CFA tile stats (~1 Hz in Night mode) */
-            if (nv->aaa_stats_ready && (ae->step_count % 3) == 0) {
-                isp_classify_illuminant(fd, &nv->illuminant,
-                                        &nv->illum_vis_pct, &nv->illum_warm_pct);
-            }
-
             uint32_t in_night_ms = mono_ms() - nv->entered_night_ms;
             bool fast_daylight = false;
             bool normal_daylight = false;
             if (nv->aaa_stats_ready) {
                 /* Stock photon Night -> Day: exit based on ISP illuminant classification + exposure,
-                 * without blinking IR LEDs off to probe. */
+                 * without blinking IR LEDs off to probe.
+                 *   daylight: agc <= 18 dB at <= 1/30s (well below 22-24 dB night-entry threshold)
+                 *   tungsten: agc <= 11 dB at <= 1/30s (matches stock's stricter tungsten threshold) */
                 bool daylight_ok = (nv->illuminant == ILLUM_DAYLIGHT) &&
-                                   (ae->agc_db_x10 <= 60) &&
+                                   (ae->agc_db_x10 <= 180) &&
                                    (ae->shutter <= VIN_FPS_30_Q9) &&
                                    (luma >= 96);
                 bool tungsten_ok = (nv->illuminant == ILLUM_TUNGSTEN) &&
-                                   (ae->agc_db_x10 == 0) &&
-                                   (ae->shutter <= 8533333u) &&
+                                   (ae->agc_db_x10 <= 110) &&
+                                   (ae->shutter <= VIN_FPS_30_Q9) &&
                                    (luma >= 96);
                 fast_daylight = (nv->illuminant == ILLUM_DAYLIGHT) &&
                                 (ae->agc_db_x10 == 0) &&
