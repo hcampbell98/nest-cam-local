@@ -87,10 +87,39 @@ static const char *ci_strstr(const char *haystack, const char *needle) {
 #define VIN_FPS_30_Q9                           17066667u /* 30.0 fps (1/30 s)  */
 #define VIN_FPS_15_Q9                           34133333u /* 15.0 fps (1/15 s)  */
 #define VIN_FPS_7_5_Q9                          68266667u /*  7.5 fps (1/7.5 s) */
+#define IAV_IOC_IMG_CONFIG_STATISTICS_INFO      0x40047000
+#define IAV_IOC_IMG_GET_STATISTICS              0x80047001
 #define IAV_IOC_IMG_BLACK_LEVEL_GLOBAL_OFFSET   0x40047003
 #define IAV_IOC_IMG_RGB_GAIN_ADJUST             0x40047007
 #define IAV_IOC_IMG_COLOR_CORRECTION            0x4004700a
 #define IAV_IOC_IMG_RGB_TO_YUV_SETUP            0x4004700b
+
+struct __attribute__((packed)) iav_aaa_statistics_setup {
+    uint8_t  enable;
+    uint8_t  auto_shift;
+    uint16_t awb_tile_num_col, awb_tile_num_row;
+    uint16_t awb_tile_col_start, awb_tile_row_start;
+    uint16_t awb_tile_width, awb_tile_height;
+    uint16_t awb_tile_active_width, awb_tile_active_height;
+    uint16_t awb_pix_min_value, awb_pix_max_value;
+    uint16_t ae_tile_num_col, ae_tile_num_row;
+    uint16_t ae_tile_col_start, ae_tile_row_start;
+    uint16_t ae_tile_width, ae_tile_height;
+    uint16_t af_tile_num_col, af_tile_num_row;
+    uint16_t af_tile_col_start, af_tile_row_start;
+    uint16_t af_tile_width, af_tile_height;
+    uint16_t af_tile_active_width, af_tile_active_height;
+    uint16_t ae_pix_min_value, ae_pix_max_value;
+};
+
+struct iav_img_statistics {
+    uint8_t *rgb_data_valid;
+    uint8_t *cfa_data_valid;
+    uint8_t *hist_data_valid;
+    void    *rgb_statis;
+    void    *cfa_statis;
+    void    *hist_statis;
+};
 
 struct iav_blc_global_offset {
     int32_t  gr_offset;
@@ -1333,22 +1362,154 @@ typedef enum {
     NV_MODE_ON   = 2,
 } nv_mode_t;
 
+typedef enum {
+    ILLUM_IR       = 0, /* 850nm IR dominant (stay in Night mode) */
+    ILLUM_TUNGSTEN = 1, /* Warm/incandescent visible light */
+    ILLUM_DAYLIGHT = 2, /* Daylight / cool visible light */
+} illuminant_t;
+
 typedef struct {
-    nv_mode_t mode;
-    bool      active;            /* false = day, true = night */
-    bool      hw_ready;
-    int       ir_pwm;            /* 0 (off) or 5..500 (on) */
-    bool      coil_energized;
-    uint32_t  coil_off_ms;       /* monotonic ms when gpio45 must return to '1' */
-    uint32_t  entered_night_ms;
-    uint32_t  exited_night_ms;
-    uint32_t  cooldown_ms;       /* night->day suppression window (ms) */
-    uint32_t  probe_backoff_until_ms; /* suppress IR-off probe after close-reflection drop */
-    int       probe_ready_ticks; /* consecutive ticks at dim floor before IR-off probe */
-    int       dark_ticks;        /* consecutive dark AE ticks (~3 Hz) */
-    int       bright_ticks;      /* consecutive bright AE ticks (~3 Hz) */
-    int       last_luma;
+    nv_mode_t    mode;
+    bool         active;            /* false = day, true = night */
+    bool         hw_ready;
+    bool         aaa_stats_ready;   /* DSP CFA/RGB 3A statistics enabled */
+    illuminant_t illuminant;        /* last ISP illuminant classification in Night mode */
+    int          illum_vis_pct;     /* % center tiles outside 850nm IR cluster */
+    int          illum_warm_pct;    /* % center tiles in warm/tungsten cluster */
+    int          ir_pwm;            /* 0 (off) or 5..500 (on) */
+    bool         coil_energized;
+    uint32_t     coil_off_ms;       /* monotonic ms when gpio45 must return to '1' */
+    uint32_t     entered_night_ms;
+    uint32_t     exited_night_ms;
+    uint32_t     cooldown_ms;       /* night->day suppression window (ms) */
+    uint32_t     probe_backoff_until_ms; /* fallback IR-off probe backoff if AAA stats unavailable */
+    int          probe_ready_ticks;
+    int          dark_ticks;        /* consecutive dark AE ticks (~3 Hz) */
+    int          bright_ticks;      /* consecutive bright AE ticks (~3 Hz) */
+    int          last_luma;
 } nv_state_t;
+
+static const char *illuminant_name(const nv_state_t *nv) {
+    if (!nv->aaa_stats_ready) return "n/a";
+    if (nv->illuminant == ILLUM_DAYLIGHT) return "daylight";
+    if (nv->illuminant == ILLUM_TUNGSTEN) return "tungsten";
+    return "ir";
+}
+
+/* Exact stock /usr/bin/photon 2D CFA color-ratio lookup tables for AR0330 (mt9t002) */
+static const uint8_t STOCK_WARM_TBL[9][8] = {
+    {0, 0, 0, 0, 0, 0, 0, 0},
+    {0, 1, 1, 1, 1, 1, 1, 1},
+    {0, 1, 1, 1, 1, 1, 1, 1},
+    {0, 1, 1, 1, 1, 1, 1, 1},
+    {0, 1, 1, 1, 1, 1, 1, 1},
+    {1, 1, 1, 1, 1, 1, 1, 1},
+    {1, 1, 1, 1, 1, 1, 1, 1},
+    {1, 1, 1, 1, 1, 1, 1, 1},
+    {0, 0, 0, 0, 0, 1, 1, 1},
+};
+
+static const uint8_t STOCK_VIS_TBL[8][8] = {
+    {1, 1, 1, 1, 1, 1, 1, 1},
+    {1, 1, 1, 0, 0, 1, 1, 1},
+    {1, 1, 0, 0, 0, 0, 0, 1},
+    {1, 0, 0, 0, 0, 0, 0, 1},
+    {1, 0, 0, 0, 0, 0, 0, 1},
+    {1, 0, 0, 0, 0, 0, 0, 1},
+    {1, 0, 0, 0, 0, 0, 0, 1},
+    {1, 0, 0, 0, 0, 0, 0, 1},
+};
+
+static bool isp_init_aaa_stats(int iav_fd) {
+    struct iav_aaa_statistics_setup cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.enable = 1;
+    cfg.auto_shift = 1;
+    cfg.awb_tile_num_col = 32;
+    cfg.awb_tile_num_row = 24;
+    cfg.awb_tile_width = 128;
+    cfg.awb_tile_height = 170;
+    cfg.awb_tile_active_width = 128;
+    cfg.awb_tile_active_height = 170;
+    cfg.awb_pix_max_value = 16383;
+    cfg.ae_tile_num_col = 12;
+    cfg.ae_tile_num_row = 8;
+    cfg.ae_tile_width = 340;
+    cfg.ae_tile_height = 512;
+    cfg.af_tile_num_col = 12;
+    cfg.af_tile_num_row = 8;
+    cfg.af_tile_width = 340;
+    cfg.af_tile_height = 512;
+    cfg.af_tile_active_width = 340;
+    cfg.af_tile_active_height = 512;
+    cfg.ae_pix_max_value = 16383;
+    if (ioctl(iav_fd, IAV_IOC_IMG_CONFIG_STATISTICS_INFO, &cfg) < 0) {
+        perror("[isp] IAV_IOC_IMG_CONFIG_STATISTICS_INFO");
+        return false;
+    }
+    return true;
+}
+
+static bool isp_classify_illuminant(int iav_fd, illuminant_t *out_type,
+                                    int *out_vis_pct, int *out_warm_pct) {
+    static uint8_t rgb_buf[16384];
+    static uint8_t cfa_buf[16384];
+    static uint8_t hist_buf[8192];
+    uint8_t rv = 0, cv = 0, hv = 0;
+    struct iav_img_statistics st = { &rv, &cv, &hv, rgb_buf, cfa_buf, hist_buf };
+    if (ioctl(iav_fd, IAV_IOC_IMG_GET_STATISTICS, &st) < 0 || !cv) {
+        return false;
+    }
+    int cols = cfa_buf[46];
+    int rows = cfa_buf[47];
+    if (cols < 4 || rows < 4 || cols * rows > 1024) {
+        return false;
+    }
+    int cw = (int)((float)cols / 1.61803f);
+    int ch = (int)((float)rows / 1.61803f);
+    if (cw < 1 || ch < 1) return false;
+    int x0 = (cols - cw) / 2;
+    int y0 = (rows - ch) / 2;
+
+    int total = 0;
+    int vis_votes = 0;
+    int warm_votes = 0;
+    for (int y = y0; y < y0 + ch; y++) {
+        for (int x = x0; x < x0 + cw; x++) {
+            const uint16_t *t = (const uint16_t *)(cfa_buf + 128 + (y * cols + x) * 10);
+            uint32_t r = t[0], g = t[1], b = t[2];
+            total++;
+            if (g == 0u) continue;
+            int r_sc = (int)(((float)r * 0.9625f * 25.0f * 256.0f) / (float)g);
+            int b_sc = (int)(((float)b * 0.9132f * 25.0f * 256.0f) / (float)g);
+
+            int x1 = (r_sc - 7424) / 256;
+            if (x1 < 0) x1 = 0; else if (x1 > 7) x1 = 7;
+            int y1 = (b_sc - 3840) / 256;
+            if (y1 < 0) y1 = 0; else if (y1 > 8) y1 = 8;
+            warm_votes += STOCK_WARM_TBL[y1][x1];
+
+            int x2 = (r_sc - 5632) / 256;
+            if (x2 < 0) x2 = 0; else if (x2 > 7) x2 = 7;
+            int y2 = (b_sc - 5376) / 256;
+            if (y2 < 0) y2 = 0; else if (y2 > 7) y2 = 7;
+            vis_votes += STOCK_VIS_TBL[y2][x2];
+        }
+    }
+    if (total <= 0) return false;
+
+    if (out_vis_pct)  *out_vis_pct  = (vis_votes * 100) / total;
+    if (out_warm_pct) *out_warm_pct = (warm_votes * 100) / total;
+
+    if (vis_votes < total / 2 && warm_votes < total / 2) {
+        *out_type = ILLUM_IR;
+    } else if (warm_votes >= vis_votes / 2) {
+        *out_type = ILLUM_TUNGSTEN;
+    } else {
+        *out_type = ILLUM_DAYLIGHT;
+    }
+    return true;
+}
 
 static uint32_t mono_ms(void) {
     static long clk_tck = 0;
@@ -1709,12 +1870,13 @@ static void nv_write_status(const nv_state_t *nv, const ae_state_t *ae) {
     int fd = open(NV_STATUS_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return;
     const char *mstr = (nv->mode == NV_MODE_ON) ? "on" : (nv->mode == NV_MODE_OFF) ? "off" : "auto";
-    char buf[192];
+    char buf[224];
     int len = snprintf(buf, sizeof(buf),
-        "mode=%s state=%s ir_pwm=%d luma=%d shutter=%u agc=%.1f fps=%s\n",
+        "mode=%s state=%s ir_pwm=%d luma=%d shutter=%u agc=%.1f fps=%s illum=%s(%d/%d)\n",
         mstr, nv->active ? "night" : "day", nv->ir_pwm,
         nv->last_luma, ae->shutter, ae->agc_db_x10 / 10.0,
-        fps_band_name(ae->fps_band));
+        fps_band_name(ae->fps_band),
+        illuminant_name(nv), nv->illum_vis_pct, nv->illum_warm_pct);
     if (len > 0) {
         ssize_t _w = write(fd, buf, (size_t)len);
         (void)_w;
@@ -1902,8 +2064,8 @@ static void sample_preview(int fd, ae_state_t *ae, nv_state_t *nv,
                     if (next_pwm < PWM_MIN_ON) next_pwm = PWM_MIN_ON;
                     nv_set_ir_pwm(nv, next_pwm);
                     nv->probe_ready_ticks = 0;
-                } else if (probe_allowed && ae->shutter <= DAY_EXIT_SHUTTER) {
-                    if (++nv->probe_ready_ticks >= 6) { /* ~2s steady at dim floor -> probe IR off */
+                } else if (!nv->aaa_stats_ready && probe_allowed && ae->shutter <= DAY_EXIT_SHUTTER) {
+                    if (++nv->probe_ready_ticks >= 6) { /* fallback ~2s steady at dim floor -> probe IR off */
                         nv_set_ir_pwm(nv, 0);
                         nv->probe_ready_ticks = 0;
                     }
@@ -1962,6 +2124,12 @@ static void sample_preview(int fd, ae_state_t *ae, nv_state_t *nv,
         }
     }
 
+    /* Classify visible vs 850nm IR illuminant via DSP CFA tile stats (~1 Hz in Night mode) */
+    if (nv->active && nv->aaa_stats_ready && (ae->step_count % 3) == 0) {
+        isp_classify_illuminant(fd, &nv->illuminant,
+                                &nv->illum_vis_pct, &nv->illum_warm_pct);
+    }
+
     /* Automatic Day <-> Night switching with hysteresis and anti-oscillation cooldown */
     if (nv->mode == NV_MODE_AUTO) {
         if (!nv->active) {
@@ -1977,11 +2145,34 @@ static void sample_preview(int fd, ae_state_t *ae, nv_state_t *nv,
             }
         } else {
             uint32_t in_night_ms = mono_ms() - nv->entered_night_ms;
-            bool ir_verified_off = (was_ir_off && nv->ir_pwm == 0);
-            bool fast_daylight = ir_verified_off && ae->agc_db_x10 == 0 &&
-                                 ae->shutter < FAST_EXIT_SHUTTER && luma >= 96;
-            bool normal_daylight = ir_verified_off && ae->agc_db_x10 == 0 &&
-                                   ae->shutter <= DAY_EXIT_SHUTTER && luma >= 96;
+            bool fast_daylight = false;
+            bool normal_daylight = false;
+            if (nv->aaa_stats_ready) {
+                /* Stock photon Night -> Day: exit based on ISP illuminant classification + exposure,
+                 * without blinking IR LEDs off to probe.
+                 *   daylight: agc <= 18 dB at <= 1/30s (well below 22-24 dB night-entry threshold)
+                 *   tungsten: agc <= 11 dB at <= 1/30s (matches stock's stricter tungsten threshold) */
+                bool daylight_ok = (nv->illuminant == ILLUM_DAYLIGHT) &&
+                                   (ae->agc_db_x10 <= 180) &&
+                                   (ae->shutter <= VIN_FPS_30_Q9) &&
+                                   (luma >= 96);
+                bool tungsten_ok = (nv->illuminant == ILLUM_TUNGSTEN) &&
+                                   (ae->agc_db_x10 <= 110) &&
+                                   (ae->shutter <= VIN_FPS_30_Q9) &&
+                                   (luma >= 96);
+                fast_daylight = (nv->illuminant == ILLUM_DAYLIGHT) &&
+                                (ae->agc_db_x10 == 0) &&
+                                (ae->shutter < FAST_EXIT_SHUTTER) &&
+                                (luma >= 96);
+                normal_daylight = daylight_ok || tungsten_ok;
+            } else {
+                /* Fallback when DSP 3A statistics are unavailable: require IR-off ambient probe */
+                bool ir_verified_off = (was_ir_off && nv->ir_pwm == 0);
+                fast_daylight = ir_verified_off && ae->agc_db_x10 == 0 &&
+                                ae->shutter < FAST_EXIT_SHUTTER && luma >= 96;
+                normal_daylight = ir_verified_off && ae->agc_db_x10 == 0 &&
+                                  ae->shutter <= DAY_EXIT_SHUTTER && luma >= 96;
+            }
             bool extreme_override = (luma > 185 && ae->agc_db_x10 == 0 && ae->shutter < 1500000);
             uint32_t fast_min_ms = (nv->cooldown_ms > 30000u) ? nv->cooldown_ms : 10000u;
 
@@ -1991,8 +2182,9 @@ static void sample_preview(int fd, ae_state_t *ae, nv_state_t *nv,
                                    extreme_override ? "auto high-luma" : "auto daylight");
                 }
             } else if (normal_daylight && in_night_ms >= nv->cooldown_ms) {
-                if (++nv->bright_ticks >= 18) { /* ~6s sustained ambient daylight with IR off */
-                    nv_apply_state(fd, nv, ae, false, "auto bright");
+                if (++nv->bright_ticks >= 18) { /* ~6s sustained visible light */
+                    nv_apply_state(fd, nv, ae, false,
+                                   (nv->illuminant == ILLUM_TUNGSTEN) ? "auto tungsten" : "auto bright");
                 }
             } else if (nv->bright_ticks > 0) {
                 nv->bright_ticks--;
@@ -2303,6 +2495,7 @@ int main(int argc, char **argv) {
 
     nv_state_t nv;
     nv_init(&nv, nv_mode);
+    nv.aaa_stats_ready = isp_init_aaa_stats(fd);
     if (nv.mode == NV_MODE_ON) {
         nv_apply_state(fd, &nv, &ae, true, "startup on");
     } else {
