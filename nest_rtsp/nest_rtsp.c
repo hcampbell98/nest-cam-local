@@ -72,13 +72,21 @@ static const char *ci_strstr(const char *haystack, const char *needle) {
 #define IAV_IOC_SET_ENCODE_FORMAT_EX            0x40046528
 #define IAV_IOC_GET_ENCODE_FORMAT_EX            0xc0046529
 #define IAV_IOC_READ_YUV_BUFFER_INFO_EX         0xc0046530
+#define IAV_IOC_CHANGE_FRAMERATE_FACTOR_EX      0x40046533
 #define IAV_IOC_READ_BITSTREAM_EX               0x80046537
 #define IAV_IOC_SET_BITRATE_EX                  0x40046538
 #define IAV_IOC_GET_BITRATE_EX                  0xc0046539
+#define IAV_IOC_CHANGE_GOP_EX                   0x4004653a
 #define IAV_IOC_FORCE_IDR_EX                    0x4004653b
 #define IAV_IOC_START_ENCODE_EX                 0x40046540
 #define IAV_IOC_STOP_ENCODE_EX                  0x40046541
 #define IAV_IOC_SET_AUDIO_CLK_FREQ_EX           0x40046549
+#define IAV_IOC_UPDATE_VIN_FRAMERATE_EX         0x0000654b
+
+/* Exact stock Ambarella A5s Q9 frame periods (512 MHz / fps) from /usr/bin/photon */
+#define VIN_FPS_30_Q9                           17066667u /* 30.0 fps (1/30 s)  */
+#define VIN_FPS_15_Q9                           34133333u /* 15.0 fps (1/15 s)  */
+#define VIN_FPS_7_5_Q9                          68266667u /*  7.5 fps (1/7.5 s) */
 #define IAV_IOC_IMG_BLACK_LEVEL_GLOBAL_OFFSET   0x40047003
 #define IAV_IOC_IMG_RGB_GAIN_ADJUST             0x40047007
 #define IAV_IOC_IMG_COLOR_CORRECTION            0x4004700a
@@ -1538,23 +1546,106 @@ static void nv_read_ctrl_file(nv_state_t *nv) {
 }
 
 /* ---- Lightweight Auto-Exposure, AWB & Auto Night Vision via YUV sampling ---- */
+typedef enum {
+    FPS_BAND_30  = 0, /* 30.0 fps: shutter <= 1/30s, agc 0..24 dB */
+    FPS_BAND_15  = 1, /* 15.0 fps: shutter <= 1/15s, agc 18..30 dB (night) / 18..36 dB (day) */
+    FPS_BAND_7_5 = 2, /*  7.5 fps: shutter <= 1/7.5s, agc 24..36 dB (night only) */
+} fps_band_t;
+
 typedef struct {
-    bool     enabled;
-    uint32_t shutter;     /* 512MHz ticks: 128000 (1/4000s) .. 17066667 (1/30s) */
-    int      agc_db_x10;  /* 0 .. 240 (day) / 300 (night) */
-    uint32_t r_gain;      /* 65536 = 1.0x */
-    uint32_t g_gain;      /* 65536 = 1.0x */
-    uint32_t b_gain;      /* 65536 = 1.0x */
-    uint32_t day_r_gain;  /* saved daylight WB gains across night mode */
-    uint32_t day_b_gain;
-    int      step_count;
+    bool       enabled;
+    bool       slow_shutter;     /* stock-style dynamic 30 -> 15 -> 7.5 fps low-light exposure */
+    fps_band_t fps_band;
+    fps_band_t pending_fps_band;
+    int        fps_hold_ticks;
+    uint32_t   shutter;          /* 512MHz ticks: 128000 (1/4000s) .. 68266667 (1/7.5s) */
+    int        agc_db_x10;       /* 0 .. 240 / 300 / 360 (tenths of dB) */
+    uint32_t   r_gain;           /* 65536 = 1.0x */
+    uint32_t   g_gain;           /* 65536 = 1.0x */
+    uint32_t   b_gain;           /* 65536 = 1.0x */
+    uint32_t   day_r_gain;       /* saved daylight WB gains across night mode */
+    uint32_t   day_b_gain;
+    int        step_count;
 } ae_state_t;
+
+static uint32_t fps_band_q9(fps_band_t b) {
+    if (b == FPS_BAND_7_5) return VIN_FPS_7_5_Q9;
+    if (b == FPS_BAND_15)  return VIN_FPS_15_Q9;
+    return VIN_FPS_30_Q9;
+}
+
+static uint32_t fps_band_gop(fps_band_t b) {
+    if (b == FPS_BAND_7_5) return 8u;  /* ~1.07 s keyframe interval at 7.5 fps */
+    if (b == FPS_BAND_15)  return 15u; /* 1.0 s keyframe interval at 15 fps */
+    return 30u;                        /* 1.0 s keyframe interval at 30 fps */
+}
+
+static const char *fps_band_name(fps_band_t b) {
+    if (b == FPS_BAND_7_5) return "7.5";
+    if (b == FPS_BAND_15)  return "15";
+    return "30";
+}
 
 static void ae_apply(int fd, ae_state_t *ae) {
     ioctl(fd, IAV_IOC_VIN_SRC_SET_SHUTTER_TIME, ae->shutter);
     /* 8.24 fixed-point dB */
     uint32_t agc_fp = (uint32_t)(((uint64_t)ae->agc_db_x10 << 24) / 10);
     ioctl(fd, IAV_IOC_VIN_SRC_SET_AGC_DB, agc_fp);
+}
+
+static bool ae_set_fps_band(int fd, ae_state_t *ae, fps_band_t target) {
+    if (ae->fps_band == target) return true;
+    fps_band_t prev = ae->fps_band;
+    uint32_t new_q9 = fps_band_q9(target);
+    bool raising_fps = (target < prev);
+
+    /* When raising FPS, shorten shutter first so it never exceeds the new frame period. */
+    if (raising_fps && ae->shutter > new_q9) {
+        int stops = (int)(prev - target);
+        ae->shutter = new_q9;
+        ae->agc_db_x10 += 60 * stops;
+        int cap = (target == FPS_BAND_30) ? 240 : 300;
+        if (ae->agc_db_x10 > cap) ae->agc_db_x10 = cap;
+        ae_apply(fd, ae);
+    }
+
+    if (ioctl(fd, IAV_IOC_VIN_SRC_SET_FRAME_RATE, new_q9) < 0) {
+        perror("[ae] IAV_IOC_VIN_SRC_SET_FRAME_RATE");
+        return false;
+    }
+    if (ioctl(fd, IAV_IOC_UPDATE_VIN_FRAMERATE_EX, 0) < 0) {
+        perror("[ae] IAV_IOC_UPDATE_VIN_FRAMERATE_EX");
+        return false;
+    }
+
+    /* Keep encoder 1:1 with sensor FPS and ~1s GOP length (matches stock photon). */
+    struct {
+        uint32_t id;
+        uint8_t  ratio_numerator;
+        uint8_t  ratio_denominator;
+        uint16_t reserved;
+    } frf = { 1u, 1u, 1u, 0u };
+    ioctl(fd, IAV_IOC_CHANGE_FRAMERATE_FACTOR_EX, &frf);
+
+    uint32_t gop[3] = { 1u, fps_band_gop(target), 1u };
+    ioctl(fd, IAV_IOC_CHANGE_GOP_EX, gop);
+
+    /* Seamless 1-stop EV handoff when stepping down FPS (double exposure, -6 dB gain). */
+    if (!raising_fps) {
+        int stops = (int)(target - prev);
+        ae->shutter = new_q9;
+        ae->agc_db_x10 -= 60 * stops;
+        if (ae->agc_db_x10 < 0) ae->agc_db_x10 = 0;
+        ae_apply(fd, ae);
+    }
+
+    ae->fps_band = target;
+    ae->pending_fps_band = target;
+    ae->fps_hold_ticks = 0;
+    fprintf(stderr, "[ae] VIN FPS %s -> %s (shutter=%u agc=%.1fdB)\n",
+            fps_band_name(prev), fps_band_name(target),
+            ae->shutter, ae->agc_db_x10 / 10.0);
+    return true;
 }
 
 static void awb_apply(int fd, ae_state_t *ae) {
@@ -1597,7 +1688,10 @@ static void nv_apply_state(int iav_fd, nv_state_t *nv, ae_state_t *ae, bool enab
         ae->g_gain = 65536;
         ae->b_gain = ae->day_b_gain ? ae->day_b_gain : 92000;
         awb_apply(iav_fd, ae);
-        if (ae->agc_db_x10 > 240) {
+        if (ae->fps_band == FPS_BAND_7_5) {
+            ae_set_fps_band(iav_fd, ae, FPS_BAND_15);
+        }
+        if (ae->fps_band == FPS_BAND_30 && ae->agc_db_x10 > 240) {
             ae->agc_db_x10 = 240;
             ae_apply(iav_fd, ae);
         }
@@ -1615,11 +1709,12 @@ static void nv_write_status(const nv_state_t *nv, const ae_state_t *ae) {
     int fd = open(NV_STATUS_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return;
     const char *mstr = (nv->mode == NV_MODE_ON) ? "on" : (nv->mode == NV_MODE_OFF) ? "off" : "auto";
-    char buf[160];
+    char buf[192];
     int len = snprintf(buf, sizeof(buf),
-        "mode=%s state=%s ir_pwm=%d luma=%d shutter=%u agc=%.1f\n",
+        "mode=%s state=%s ir_pwm=%d luma=%d shutter=%u agc=%.1f fps=%s\n",
         mstr, nv->active ? "night" : "day", nv->ir_pwm,
-        nv->last_luma, ae->shutter, ae->agc_db_x10 / 10.0);
+        nv->last_luma, ae->shutter, ae->agc_db_x10 / 10.0,
+        fps_band_name(ae->fps_band));
     if (len > 0) {
         ssize_t _w = write(fd, buf, (size_t)len);
         (void)_w;
@@ -1712,10 +1807,22 @@ static void sample_preview(int fd, ae_state_t *ae, nv_state_t *nv,
         nv_apply_state(fd, nv, ae, false, "forced off");
     }
 
-    /* Target luma: 112 (deadband 98..126) */
+    /* Target luma: 112 (deadband 98..126), following stock photon AE belt limits:
+     *   30 fps:  shutter <= 1/30s,  agc 0..24 dB
+     *   15 fps:  shutter <= 1/15s,  agc 18..30 dB (night) / 18..36 dB (day)
+     *    7.5 fps: shutter <= 1/7.5s, agc 24..36 dB (night only) */
     const uint32_t SH_MIN = 128000;    /* 1/4000 s */
-    const uint32_t SH_MAX = 17066667;  /* 1/30 s */
-    const int      AGC_MAX = nv->active ? 300 : 240; /* 30.0 dB night, 24.0 dB day */
+    const uint32_t SH_MAX = fps_band_q9(ae->fps_band);
+    int AGC_MAX;
+    if (!ae->slow_shutter) {
+        AGC_MAX = nv->active ? 300 : 240;
+    } else if (ae->fps_band == FPS_BAND_30) {
+        AGC_MAX = 240;
+    } else if (ae->fps_band == FPS_BAND_15) {
+        AGC_MAX = nv->active ? 300 : 360;
+    } else {
+        AGC_MAX = 360;
+    }
 
     bool exp_changed = false;
     if (luma < 98) {
@@ -1745,12 +1852,17 @@ static void sample_preview(int fd, ae_state_t *ae, nv_state_t *nv,
     }
     if (exp_changed) ae_apply(fd, ae);
 
+    /* 30fps-equivalent AGC so IR PWM and day/night hysteresis stay consistent across FPS bands. */
+    int eff_agc_x10 = ae->agc_db_x10;
+    if (ae->shutter > VIN_FPS_15_Q9) eff_agc_x10 += 120;
+    else if (ae->shutter > VIN_FPS_30_Q9) eff_agc_x10 += 60;
+
     /* Dynamic IR LED PWM tuning + IR-off ambient probe in night mode.
      * Dim IR whenever exposure has headroom (agc==0 && shutter < 15M), not only when luma
      * overshoots, so gradual sunrise reduces IR PWM to 0 instead of deadlocking AE vs PWM. */
     const int      PWM_MIN_ON        = 5;
     const int      PWM_MAX           = 500;
-    const uint32_t PWM_DIM_SHUTTER   = 15000000; /* ~1/34s (first 20% AE step below SH_MAX) */
+    const uint32_t PWM_DIM_SHUTTER   = 15000000; /* ~1/34s (first 20% AE step below 1/30s) */
     const uint32_t DAY_EXIT_SHUTTER  = 14000000; /* ~1/36.6s with IR off & 0 dB gain */
     const uint32_t FAST_EXIT_SHUTTER = 4000000;  /* ~1/128s unmistakable daylight */
 
@@ -1778,9 +1890,9 @@ static void sample_preview(int fd, ae_state_t *ae, nv_state_t *nv,
         } else {
             bool too_much_light = (ae->agc_db_x10 == 0 &&
                                    ((ae->shutter < PWM_DIM_SHUTTER && luma >= 98) || luma > 140));
-            bool need_more_ir = (ae->shutter >= SH_MAX &&
-                                 ((luma < 92 && ae->agc_db_x10 >= 100) ||
-                                  (luma <= 120 && ae->agc_db_x10 >= 180)));
+            bool need_more_ir = (ae->shutter >= VIN_FPS_30_Q9 &&
+                                 ((luma < 92 && eff_agc_x10 >= 100) ||
+                                  (luma <= 120 && eff_agc_x10 >= 180)));
 
             if (too_much_light) {
                 if (nv->ir_pwm > PWM_MIN_ON) {
@@ -1809,12 +1921,53 @@ static void sample_preview(int fd, ae_state_t *ae, nv_state_t *nv,
         }
     }
 
+    /* Stock-style live VIN FPS stepping (10-tick hysteresis):
+     *   Day:   30 <-> 15 fps
+     *   Night: 30 <-> 15 <-> 7.5 fps (after IR LEDs are at full power) */
+    if (ae->slow_shutter) {
+        fps_band_t target_band = ae->fps_band;
+        bool ir_maxed = (!nv->active || nv->ir_pwm >= PWM_MAX);
+
+        if (ae->fps_band == FPS_BAND_30) {
+            if (ae->shutter >= VIN_FPS_30_Q9 && ae->agc_db_x10 >= 240 && luma < 98 && ir_maxed) {
+                target_band = FPS_BAND_15;
+            }
+        } else if (ae->fps_band == FPS_BAND_15) {
+            if (nv->active && ae->shutter >= VIN_FPS_15_Q9 && ae->agc_db_x10 >= 300 && luma < 98 && ir_maxed) {
+                target_band = FPS_BAND_7_5;
+            } else if (ae->shutter < VIN_FPS_15_Q9 || (ae->agc_db_x10 <= 160 && luma >= 98)) {
+                target_band = FPS_BAND_30;
+            }
+        } else { /* FPS_BAND_7_5 */
+            if (!nv->active || ae->shutter < VIN_FPS_7_5_Q9 || (ae->agc_db_x10 <= 220 && luma >= 98)) {
+                target_band = FPS_BAND_15;
+            }
+        }
+
+        if (target_band != ae->fps_band) {
+            if (target_band != ae->pending_fps_band) {
+                ae->pending_fps_band = target_band;
+                ae->fps_hold_ticks = 1;
+            } else {
+                ae->fps_hold_ticks++;
+            }
+            bool immediate = (!nv->active && ae->fps_band == FPS_BAND_7_5) ||
+                             (target_band < ae->fps_band && ae->agc_db_x10 == 0 && luma > 160);
+            if (immediate || ae->fps_hold_ticks >= 10) {
+                ae_set_fps_band(fd, ae, target_band);
+            }
+        } else {
+            ae->pending_fps_band = ae->fps_band;
+            ae->fps_hold_ticks = 0;
+        }
+    }
+
     /* Automatic Day <-> Night switching with hysteresis and anti-oscillation cooldown */
     if (nv->mode == NV_MODE_AUTO) {
         if (!nv->active) {
-            bool is_dark = (ae->shutter >= SH_MAX) &&
-                           ((ae->agc_db_x10 >= 220 && luma < 92) ||
-                            (ae->agc_db_x10 >= 240 && luma < 105));
+            bool is_dark = (ae->shutter >= VIN_FPS_30_Q9) &&
+                           ((eff_agc_x10 >= 220 && luma < 92) ||
+                            (eff_agc_x10 >= 240 && luma < 105));
             if (is_dark) {
                 if (++nv->dark_ticks >= 18) { /* ~6s sustained darkness */
                     nv_apply_state(fd, nv, ae, true, "auto dark");
@@ -1873,8 +2026,9 @@ static void sample_preview(int fd, ae_state_t *ae, nv_state_t *nv,
         nv_write_status(nv, ae);
     }
     if ((ae->step_count % 15) == 1) {
-        fprintf(stderr, "[ae] luma=%d shutter=%u agc=%.1fdB rgb=(%u,%u,%u) nv=%s pwm=%d\n",
+        fprintf(stderr, "[ae] luma=%d shutter=%u agc=%.1fdB fps=%s rgb=(%u,%u,%u) nv=%s pwm=%d\n",
                 luma, ae->shutter, ae->agc_db_x10 / 10.0,
+                fps_band_name(ae->fps_band),
                 ae->r_gain, ae->g_gain, ae->b_gain,
                 nv->active ? "night" : "day", nv->ir_pwm);
     }
@@ -2024,6 +2178,7 @@ int main(int argc, char **argv) {
     uint32_t bayer = 2; /* GR - verified true daylight color on hwver=5 AR0330 */
     uint32_t mirror = 0;
     bool ae_on = true;
+    bool slow_shutter = true;
     int audio_requested = 0;
     nv_mode_t nv_mode = NV_MODE_AUTO;
     const char *auth_conf = "/mnt/dropcam/onvif.conf";
@@ -2040,6 +2195,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "-c") == 0 && i + 1 < argc) auth_conf = argv[++i];
         else if (strcmp(argv[i], "--no-auth") == 0) auth_conf = NULL;
         else if (strcmp(argv[i], "--no-ae") == 0) ae_on = false;
+        else if (strcmp(argv[i], "--no-slow-shutter") == 0) slow_shutter = false;
         else if (strcmp(argv[i], "--mic") == 0) audio_requested |= AUDIO_CAPTURE;
         else if (strcmp(argv[i], "--speaker") == 0) audio_requested |= AUDIO_PLAYBACK;
         else if (strcmp(argv[i], "--nv") == 0 && i + 1 < argc) {
@@ -2090,13 +2246,17 @@ int main(int argc, char **argv) {
         perror("VIN_SET_VIDEO_MODE(30)");
         return 1;
     }
-    ioctl(fd, IAV_IOC_VIN_SRC_SET_FRAME_RATE, 17083750); /* 29.97 fps */
+    ioctl(fd, IAV_IOC_VIN_SRC_SET_FRAME_RATE, VIN_FPS_30_Q9); /* 30.0 fps (stock Q9) */
 
     uint32_t mcfg[2] = { mirror, bayer };
     ioctl(fd, IAV_IOC_VIN_SRC_SET_MIRROR_MODE, mcfg);
 
     ae_state_t ae = {
         .enabled = ae_on,
+        .slow_shutter = slow_shutter,
+        .fps_band = FPS_BAND_30,
+        .pending_fps_band = FPS_BAND_30,
+        .fps_hold_ticks = 0,
         .shutter = 8533333,
         .agc_db_x10 = 60,
         .r_gain = 96000,
