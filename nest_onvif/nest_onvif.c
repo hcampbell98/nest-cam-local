@@ -1306,7 +1306,7 @@ static void handle_update_page(int fd) {
         "</form>"
         "<div id=\"app\" class=\"hid\">"
         "<dl><dt>Version</dt><dd id=\"v\">-</dd><dt>IP</dt><dd id=\"ip\">-</dd><dt>MAC</dt><dd id=\"mac\">-</dd></dl>"
-        "<input id=\"f\" type=\"file\" accept=\".tar.gz,.tgz\">"
+        "<input id=\"f\" type=\"file\" accept=\".tar.gz,.tgz,.gz\">"
         "<div class=\"row\">"
         "<button id=\"b\" class=\"btn\" type=\"button\">Upload &amp; Install</button>"
         "<button id=\"c\" class=\"btn sec\" type=\"button\">Check for Updates</button>"
