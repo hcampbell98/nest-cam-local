@@ -340,7 +340,36 @@ static bool extract_digest_param(const char *hdr, const char *key, char *out, si
     }
 }
 
-static bool rtsp_verify_auth(const char *method, const char *url, const char *req) {
+static bool digest_uri_matches(const char *uri, const char *url) {
+    if (strcmp(uri, url) == 0) return true;
+    if (uri[0] != '/' || strncasecmp(url, "rtsp://", 7) != 0) return false;
+
+    const char *authority = url + 7;
+    const char *path = strpbrk(authority, "/?#");
+    return path && path != authority && *path == '/' && strcmp(uri, path) == 0;
+}
+
+#define STREAM1_PATH "/stream1"
+#define VIDEO_TRACK_SUFFIX "/track1"
+#define MIC_TRACK_SUFFIX "/track2"
+#define RTSP_URL_SIZE 512
+
+/* SDP and Content-Base may be saved by the client. Strip URI userinfo. */
+static void public_rtsp_url(const char *url, char out[RTSP_URL_SIZE]) {
+    if (strncasecmp(url, "rtsp://", 7) == 0) {
+        const char *authority = url + 7;
+        const char *host = authority;
+        size_t len = strcspn(authority, "/?#");
+        for (size_t i = 0; i < len; i++)
+            if (authority[i] == '@') host = authority + i + 1;
+        snprintf(out, RTSP_URL_SIZE, "%.7s%s", url, host);
+    } else {
+        snprintf(out, RTSP_URL_SIZE, "%s", url);
+    }
+}
+
+static bool rtsp_verify_auth(const char *method, const char *url, const char *req,
+                             const char *described_stream1_url, bool described_mic) {
     if (!g_auth_pass[0]) return true;
     const char *auth = strcasestr(req, "\nAuthorization:");
     if (!auth) return false;
@@ -366,28 +395,38 @@ static bool rtsp_verify_auth(const char *method, const char *url, const char *re
         char line[1024] = "";
         const char *e = strpbrk(auth, "\r\n");
         size_t ll = e ? (size_t)(e - auth) : strlen(auth);
-        if (ll >= sizeof(line)) ll = sizeof(line) - 1;
+        if (ll >= sizeof(line)) return false;
         memcpy(line, auth, ll); line[ll] = '\0';
 
-        char user[64]="", realm[64]="", nonce[128]="", uri[256]="", resp[64]="", qop[32]="", nc[32]="", cnonce[128]="";
+        char user[64]="", realm[64]="", nonce[128]="", resp[64]="", qop[32]="", nc[32]="", cnonce[128]="";
+        char uri[sizeof(line)];
         if (!extract_digest_param(line, "username", user, sizeof(user))) return false;
         if (!rtsp_user_ok(user)) return false;
         extract_digest_param(line, "realm", realm, sizeof(realm));
         extract_digest_param(line, "nonce", nonce, sizeof(nonce));
-        extract_digest_param(line, "uri", uri, sizeof(uri));
+        if (!extract_digest_param(line, "uri", uri, sizeof(uri))) return false;
         extract_digest_param(line, "response", resp, sizeof(resp));
         extract_digest_param(line, "qop", qop, sizeof(qop));
         extract_digest_param(line, "nc", nc, sizeof(nc));
         extract_digest_param(line, "cnonce", cnonce, sizeof(cnonce));
 
+        /* HiLook signs the presentation path, and LIVE555 signs the full
+         * presentation URL. Scope both forms to tracks advertised on this connection. */
+        size_t base_len = strlen(described_stream1_url);
+        bool setup_alias = base_len && strcmp(method, "SETUP") == 0 &&
+            digest_uri_matches(uri, described_stream1_url) &&
+            strncmp(url, described_stream1_url, base_len) == 0 &&
+            (strcmp(url + base_len, VIDEO_TRACK_SUFFIX) == 0 ||
+             (described_mic && strcmp(url + base_len, MIC_TRACK_SUFFIX) == 0));
         if (strcmp(realm, "NestCamOutdoor") != 0 ||
-            strcmp(nonce, g_rtsp_nonce) != 0 || strcmp(uri, url) != 0 ||
+            strcmp(nonce, g_rtsp_nonce) != 0 || !(digest_uri_matches(uri, url) || setup_alias) ||
             (qop[0] && strcmp(qop, "auth") != 0))
             return false;
 
-        char buf[512], ha1[33], ha2[33], expected[33];
+        char buf[sizeof(uri) + 32], ha1[33], ha2[33], expected[33];
         snprintf(buf, sizeof(buf), "%s:%s:%s", user, realm, g_auth_pass);
         md5_hex(buf, ha1);
+        /* Digest authenticates the URI value supplied by the client. */
         snprintf(buf, sizeof(buf), "%s:%s", method, uri);
         md5_hex(buf, ha2);
         if (qop[0]) {
@@ -471,6 +510,8 @@ typedef struct {
     bool playing;
     bool wait_idr;
     bool backchannel;
+    bool described_mic;
+    char described_stream1_url[RTSP_URL_SIZE];
     char session[32];
     char req_buf[CLIENT_BUF_SIZE];
     int req_len;
@@ -983,23 +1024,25 @@ static int track_from_url(const char *url) {
     const char *path = strstr(url, "://");
     path = path ? strchr(path + 3, '/') : url;
     if (!path) return -1;
-    if (strcmp(path, "/stream1") == 0 || strcmp(path, "/stream1/") == 0 ||
-        strcmp(path, "/stream1/track1") == 0 || strcmp(path, "/track1") == 0)
+    if (strcmp(path, STREAM1_PATH) == 0 || strcmp(path, "/stream1/") == 0 ||
+        strcmp(path, STREAM1_PATH VIDEO_TRACK_SUFFIX) == 0 || strcmp(path, VIDEO_TRACK_SUFFIX) == 0)
         return TRACK_VIDEO;
-    if (strcmp(path, "/stream1/track2") == 0) return TRACK_MIC;
+    if (strcmp(path, STREAM1_PATH MIC_TRACK_SUFFIX) == 0) return TRACK_MIC;
     if (strcmp(path, "/stream1/track3") == 0) return TRACK_SPEAKER;
     return -1;
 }
 
 static void handle_rtsp_request(rtsp_client_t *c, const char *req, int iav_fd) {
-    char method[32] = {0}, url[512] = {0}, field[512];
-    int cseq = 0;
+    char method[32] = {0}, url[RTSP_URL_SIZE] = {0}, field[512];
+    int cseq = 0, url_end = 0;
     char resp[4096];
     int rlen;
 
-    sscanf(req, "%31s %511s", method, url);
+    sscanf(req, "%31s %511s%n", method, url, &url_end);
     if (rtsp_header(req, "CSeq", field, sizeof(field))) cseq = atoi(field);
-    if (rtsp_header(req, "Require", field, sizeof(field)) &&
+    if (url_end && req[url_end] && !isspace((unsigned char)req[url_end])) {
+        rlen = rtsp_error(resp, sizeof(resp), cseq, "400 Bad Request");
+    } else if (rtsp_header(req, "Require", field, sizeof(field)) &&
         (strcmp(field, BACKCHANNEL_TAG) != 0 || !(g_audio_caps & AUDIO_PLAYBACK))) {
         rlen = snprintf(resp, sizeof(resp),
             "RTSP/1.0 551 Option Not Supported\r\nCSeq: %d\r\nUnsupported: %s\r\n\r\n",
@@ -1009,7 +1052,7 @@ static void handle_rtsp_request(rtsp_client_t *c, const char *req, int iav_fd) {
             "RTSP/1.0 200 OK\r\nCSeq: %d\r\n"
             "Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER, SET_PARAMETER\r\n\r\n",
             cseq);
-    } else if (!rtsp_verify_auth(method, url, req)) {
+    } else if (!rtsp_verify_auth(method, url, req, c->described_stream1_url, c->described_mic)) {
         if (c->playing)
             rtsp_log("[rtsp] %s rejected for active session fd=%d: authentication", method, c->fd);
         rlen = snprintf(resp, sizeof(resp),
@@ -1018,6 +1061,15 @@ static void handle_rtsp_request(rtsp_client_t *c, const char *req, int iav_fd) {
             "WWW-Authenticate: Basic realm=\"NestCamOutdoor\"\r\n\r\n",
             cseq, g_rtsp_nonce);
     } else if (strcmp(method, "DESCRIBE") == 0) {
+        char public_url[RTSP_URL_SIZE];
+        public_rtsp_url(url, public_url);
+        snprintf(c->described_stream1_url, sizeof(c->described_stream1_url), "%s",
+                 digest_uri_matches(STREAM1_PATH, public_url) ? public_url : "");
+        /* Keep the aggregate control URI identical to DESCRIBE. Absolute media
+         * controls let SETUP resolve each track without a slash on Content-Base. */
+        char track_base[RTSP_URL_SIZE + 1] = "";
+        if (strncasecmp(c->described_stream1_url, "rtsp://", 7) == 0)
+            snprintf(track_base, sizeof(track_base), "%s/", public_url);
         c->backchannel = strcmp(field, BACKCHANNEL_TAG) == 0;
         char sps_b64[512] = "", pps_b64[512] = "";
         char fmtp[1200] = "a=fmtp:96 packetization-mode=1\r\n";
@@ -1028,24 +1080,27 @@ static void handle_rtsp_request(rtsp_client_t *c, const char *req, int iav_fd) {
                 "a=fmtp:96 packetization-mode=1; profile-level-id=%02x%02x%02x; sprop-parameter-sets=%s,%s\r\n",
                 g_sps[1], g_sps[2], g_sps[3], sps_b64, pps_b64);
         }
-        char sdp[2048];
+        char mic[RTSP_URL_SIZE + 128] = "", speaker[RTSP_URL_SIZE + 128] = "";
+        c->described_mic = (g_audio_caps & AUDIO_CAPTURE) != 0;
+        if (c->described_mic)
+            snprintf(mic, sizeof(mic), "m=audio 0 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n"
+                     "a=recvonly\r\na=control:%strack2\r\n", track_base);
+        if (c->backchannel)
+            snprintf(speaker, sizeof(speaker), "m=audio 0 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n"
+                     "a=sendonly\r\na=control:%strack3\r\n", track_base);
+        char sdp[2048 + 3 * RTSP_URL_SIZE];
         int sdplen = snprintf(sdp, sizeof(sdp),
             "v=0\r\no=- 0 0 IN IP4 0.0.0.0\r\ns=NestCamOutdoor\r\n"
             "c=IN IP4 0.0.0.0\r\nt=0 0\r\na=control:*\r\n"
             "m=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n"
-            "%sa=control:track1\r\n%s%s%s", fmtp,
-            c->backchannel ? "a=recvonly\r\n" : "",
-            (g_audio_caps & AUDIO_CAPTURE) ?
-                "m=audio 0 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n"
-                "a=recvonly\r\na=control:track2\r\n" : "",
-            c->backchannel ?
-                "m=audio 0 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n"
-                "a=sendonly\r\na=control:track3\r\n" : "");
-        size_t url_len = strlen(url);
+            "%sa=control:%strack1\r\n%s%s%s", fmtp, track_base,
+            c->backchannel ? "a=recvonly\r\n" : "", mic, speaker);
+        size_t url_len = strlen(public_url);
+        const char *base_suffix = track_base[0] || (url_len && public_url[url_len - 1] == '/') ? "" : "/";
         rlen = snprintf(resp, sizeof(resp),
             "RTSP/1.0 200 OK\r\nCSeq: %d\r\nContent-Base: %s%s\r\n"
             "Content-Type: application/sdp\r\nContent-Length: %d\r\n\r\n%s",
-            cseq, url, url_len && url[url_len - 1] == '/' ? "" : "/", sdplen, sdp);
+            cseq, public_url, base_suffix, sdplen, sdp);
     } else if (!session_matches(c, req)) {
         if (c->playing)
             rtsp_log("[rtsp] %s rejected for active session fd=%d: session mismatch", method, c->fd);
