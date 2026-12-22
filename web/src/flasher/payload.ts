@@ -16,7 +16,7 @@ export interface CameraConfig {
   audioMode: AudioMode;
   maxBitrateKbps: number;
   minBitrateKbps: number;
-  allowNonHwver5: boolean;
+  allowUnknownHwver: boolean;
   dryRun: boolean;
 }
 
@@ -69,7 +69,7 @@ export function buildCameraConf(config: CameraConfig): string {
   const minBps = Math.max(300, Math.min(maxBps / 1000, Math.trunc(config.minBitrateKbps))) * 1000;
   const mirror = config.mirrorMode;
   return [
-    '# Gen 1 Nest Cam Outdoor runtime settings (preserved across firmware updates).',
+    '# Gen 1 Nest Cam Indoor and Outdoor runtime settings (preserved across firmware updates).',
     `MIRROR_MODE=${mirror}`,
     `MAX_BITRATE=${maxBps}`,
     `MIN_BITRATE=${minBps}`,
@@ -173,19 +173,19 @@ export function buildLocalStartSh(config?: CameraConfig): string {
  *  - Verifies SHA-256 of every staged payload file before touching flash.
  *  - Mounts /dev/mtd9 as native UBIFS (ubi0:adc) without erasing the partition,
  *    preserving all factory calibration and identity files untouched.
- *  - Checks hwver == 5 unless explicitly overridden.
+ *  - Accepts hwver 4 (Indoor) and 5 (Outdoor) unless explicitly overridden.
  *  - Installs files via atomic temp-file + mv, syncs, unmounts, detaches UBI,
  *    and reboots only on complete success. On error, stays in the 10.9.9.1
  *    USB Ethernet recovery shell with diagnostics in /tmp/install_error.log.
  */
 export function buildAutoreflashScript(
-  allowNonHwver5: boolean,
+  allowUnknownHwver: boolean,
   dryRun = false,
 ): string {
-  const hwverCheck = allowNonHwver5
+  const hwverCheck = allowUnknownHwver
     ? 'echo "[installer] hwver check bypassed by user option (found: $HWVER)" | tee -a "$LOG"'
-    : `if [ "$HWVER" != "5" ]; then
-  fail "Unsupported hardware version hwver='$HWVER' (expected 5 for Gen 1 Nest Cam Outdoor)."
+    : `if [ "$HWVER" != "4" ] && [ "$HWVER" != "5" ]; then
+  fail "Unsupported hardware version hwver='$HWVER' (expected 4 for Indoor or 5 for Outdoor)."
 fi`;
 
   const mountOpts = dryRun ? '-t ubifs -o ro' : '-t ubifs';
@@ -331,7 +331,7 @@ export async function buildOverlayEntries(
   const localStartSh = ENC.encode(buildLocalStartSh(config));
   const shadowFile = ENC.encode(await generateShadowFile(config.rootPassword));
   const autoreflashSh = ENC.encode(
-    buildAutoreflashScript(config.allowNonHwver5, config.dryRun),
+    buildAutoreflashScript(config.allowUnknownHwver, config.dryRun),
   );
 
   const payloadFiles: Array<{ name: string; data: Uint8Array; mode: number }> = [

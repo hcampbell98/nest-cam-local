@@ -95,7 +95,7 @@ Then restart `nest_rtsp` (`killall nest_rtsp`).
 
 ### Colors Look Wrong (Purple/Green Tint)
 
-- Confirm your camera is `hwver=5` (`cat /mnt/dropcam/hwver`) with the AR0330 sensor.
+- Check `cat /mnt/dropcam/hwver`. The installer accepts `4` (Indoor A0005) and `5` (Outdoor) by default.
 - Verify the stock ISP calibration files exist on the rootfs:
 
   ```sh
