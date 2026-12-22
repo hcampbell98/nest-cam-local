@@ -164,7 +164,7 @@ describe('payload and UBIFS autoreflash script generation', () => {
     audioMode: 'mic',
     maxBitrateKbps: 2000,
     minBitrateKbps: 600,
-    allowNonHwver5: false,
+    allowUnknownHwver: false,
     dryRun: false,
   };
 
@@ -186,14 +186,25 @@ describe('payload and UBIFS autoreflash script generation', () => {
     expect(sh).toContain('-b "$MAX_BITRATE" --min-bitrate "$MIN_BITRATE" -p 554 -m "$MIRROR_MODE"');
   });
 
-  it('builds a safe UBIFS autoreflash script with VID-offset-2048 attach, ubidetach -d 0, and hwver=5 checks', () => {
+  it('builds a safe UBIFS autoreflash script with VID-offset-2048 attach, ubidetach -d 0, and a hardware identity check', () => {
     const sh = buildAutoreflashScript(false, false);
     expect(sh).toContain('sha256sum -c SHA256SUMS');
     expect(sh).toContain('/usr/sbin/ubiatt2048');
     expect(sh).toContain('ubidetach -d 0 /dev/ubi_ctrl');
     expect(sh).toContain('mount -t ubifs ubi0:adc');
-    expect(sh).toContain('"$HWVER" != "5"');
+    expect(sh).toContain('[ -f "$MNT/hwver" ] || fail');
     expect(sh).not.toContain('flash_eraseall');
+  });
+
+  it.each([false, true])('limits default installs to Indoor and Outdoor (dryRun=%s)', (dryRun) => {
+    const guard = 'if [ "$HWVER" != "4" ] && [ "$HWVER" != "5" ]; then';
+    const script = buildAutoreflashScript(false, dryRun);
+    expect(script).toContain(guard);
+    expect(script.indexOf(guard)).toBeLessThan(script.indexOf('# 5.'));
+    const override = buildAutoreflashScript(true, dryRun);
+    expect(override).not.toContain(guard);
+    expect(override).toContain('[ -f "$MNT/hwver" ] || fail');
+    expect(override).toContain('hwver check bypassed');
   });
 
   it('builds a read-only dry-run script that writes zero bytes to flash', () => {

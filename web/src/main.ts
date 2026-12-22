@@ -78,7 +78,7 @@ const state: AppState = {
     audioMode: 'off',
     maxBitrateKbps: 2200,
     minBitrateKbps: 600,
-    allowNonHwver5: false,
+    allowUnknownHwver: false,
     dryRun: false,
   },
   useFastBulk: true,
@@ -309,7 +309,7 @@ function renderStep1(): string {
   return `
     <section class="card">
       <h2>1. Open Camera &amp; Enter DFU Mode</h2>
-      <p class="subtitle">Expose the PCB DFU button inside your Gen 1 Nest Cam Outdoor and connect USB directly to your PC.</p>
+      <p class="subtitle">Gen 1 Indoor (A0005) and Outdoor cameras are supported. The diagram and disassembly steps show the Outdoor model.</p>
 
       ${
         !webUsbOk
@@ -328,9 +328,9 @@ function renderStep1(): string {
       <div class="grid-2">
         <div>
           <ol class="checklist">
-            <li><strong>Unplug the camera</strong>, then pry off the adhered <strong>black "nest" cover</strong> with a thin shim (gentle heat helps soften the adhesive).</li>
-            <li><strong>Remove the clear inner cap</strong>: unscrew the <strong>4 small Phillips screws</strong>, then carefully pry out the friction-fit cap. Go slowly and watch the <strong>Wi-Fi antenna lines</strong> around the edge so they stay attached.</li>
-            <li><strong>Hold the top-edge PCB DFU button</strong> while plugging the camera's USB into your PC.</li>
+            <li>Unplug the camera. <strong>Outdoor only:</strong> Pry off the adhered <strong>black "nest" cover</strong> with a thin shim (gentle heat helps soften the adhesive).</li>
+            <li><strong>Outdoor only:</strong> Remove the clear inner cap: unscrew the <strong>4 small Phillips screws</strong>, then carefully pry out the friction-fit cap. Go slowly and watch the <strong>Wi-Fi antenna lines</strong> around the edge so they stay attached.</li>
+            <li><strong>Hold the DFU button on the board</strong> while plugging the camera's USB into your PC.</li>
             <li><strong>Release after 2 seconds.</strong> The front LED stays off (<code>4255:0001</code>).</li>
           </ol>
           ${renderOsUsbHelp()}
@@ -546,7 +546,7 @@ function renderStep2(): string {
           }
         </div>
 
-        <details ${c.dryRun || !state.useFastBulk || c.allowNonHwver5 ? 'open' : ''}>
+        <details ${c.dryRun || !state.useFastBulk || c.allowUnknownHwver ? 'open' : ''}>
           <summary>Advanced Options</summary>
           <div style="display:grid;gap:0.55rem;margin-top:0.65rem">
             <label class="check-label">
@@ -558,8 +558,8 @@ function renderStep2(): string {
               <span>Fast EP1 Bulk-OUT upload (~10s with hardware CRC32)</span>
             </label>
             <label class="check-label">
-              <input type="checkbox" id="allow-non-hwver5" ${c.allowNonHwver5 ? 'checked' : ''} />
-              <span>Allow non-<code>hwver=5</code> cameras</span>
+              <input type="checkbox" id="allow-unknown-hwver" ${c.allowUnknownHwver ? 'checked' : ''} />
+              <span>Allow unverified hardware revisions (skip the check for revisions 4 and 5)</span>
             </label>
           </div>
         </details>
@@ -783,7 +783,7 @@ function render(): void {
         <div class="brand">
           <div>
             <h1>nest-cam-local Flasher</h1>
-            <p>Gen 1 Nest Cam Outdoor (Local RTSP + ONVIF)</p>
+            <p>Gen 1 Nest Cam Indoor and Outdoor (RTSP + ONVIF)</p>
           </div>
         </div>
         ${statusPill}
@@ -910,8 +910,8 @@ function readConfigFromForm(form: HTMLFormElement): void {
   state.config.maxBitrateKbps = Number(fd.get('maxBitrateKbps') ?? 2200);
   const fastBulkBox = document.getElementById('use-fast-bulk') as HTMLInputElement | null;
   if (fastBulkBox) state.useFastBulk = fastBulkBox.checked;
-  const hwverBox = document.getElementById('allow-non-hwver5') as HTMLInputElement | null;
-  if (hwverBox) state.config.allowNonHwver5 = hwverBox.checked;
+  const hwverBox = document.getElementById('allow-unknown-hwver') as HTMLInputElement | null;
+  if (hwverBox) state.config.allowUnknownHwver = hwverBox.checked;
   const dryRunBox = document.getElementById('dry-run-mode') as HTMLInputElement | null;
   if (dryRunBox) state.config.dryRun = dryRunBox.checked;
 }

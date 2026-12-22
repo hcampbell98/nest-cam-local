@@ -9,9 +9,9 @@ Use a first-generation Nest Cam Indoor or Outdoor with a local video recorder. T
 | Camera | Hardware | What people have tested |
 | --- | --- | --- |
 | Nest Cam Outdoor, first generation (wired) | `hwver=5` | Original development model. [UniFi Protect and night vision](https://github.com/hcampbell98/nest-cam-local/issues/1) and [microphone capture on two units](https://github.com/hcampbell98/nest-cam-local/issues/6#issuecomment-7661672200). |
-| Nest Cam Indoor, first generation (2015, A0005) | `hwver=4` | [Video, microphone and motion events on a HiLook DVR, plus two-way audio through go2rtc and Home Assistant](https://github.com/hcampbell98/nest-cam-local/issues/6#issuecomment-7499628986). Requires the Indoor setting below. |
+| Nest Cam Indoor, first generation (2015, A0005) | `hwver=4` | [Video, microphone and motion events on a HiLook DVR, plus two-way audio through go2rtc and Home Assistant](https://github.com/hcampbell98/nest-cam-local/issues/6#issuecomment-7499628986). |
 
-**Indoor A0005 owners** should enable **Advanced Options → Allow non-`hwver=5` cameras** in the installer. This skips the Outdoor revision check. It does not detect the model, so confirm the A0005 label first. The installer still uses Outdoor names and photos.
+The installer accepts revisions 4 and 5 by default. Leave **Allow unverified hardware revisions** unchecked for both cameras.
 
 Both models use the Ambarella A5s. The [Nest Cam IQ Outdoor and first-generation Nest Doorbell](https://github.com/hcampbell98/nest-cam-local/issues/1#issuecomment-7245447663) are incompatible. Other Nest and Dropcam models are unverified.
 
@@ -40,10 +40,9 @@ Hold the DFU button while plugging the camera into the computer. Release it afte
 1. Enter the Wi-Fi name and password. Choose an **ONVIF / RTSP** username and password for viewing, recording and updates. Set a separate **Root SSH Password** for administration.
 2. Choose **Normal** for an upright camera or **180°** for an upside-down mount. Audio defaults to **Off**. Select **Mic only** for sound with video, or **Two-way** for a client that supports talkback.
 3. Use the download link in the installer to get GoPro Hero2 v312 (`HD2-firmware.bin`). Select the file and wait for **Verified**. The browser extracts two components needed to start the installer in memory. It doesn't install GoPro firmware on the camera.
-4. **Indoor A0005 only** — Under **Advanced Options**, enable **Allow non-`hwver=5` cameras**. Leave it unchecked on Outdoor.
-5. Click **Flash Camera**. Keep USB power connected through the reboot, even after the USB device disappears. Wait until the installer says it's safe to unplug.
+4. Click **Flash Camera**. Keep USB power connected through the reboot, even after the USB device disappears. Wait until the installer says it's safe to unplug.
 
-For a read-only test, select **Read-only dry-run** in Advanced Options before step 5. The camera attempts to mount its configuration volume without writing changes. To install afterwards, reconnect in DFU mode and repeat with dry-run off.
+For a read-only test, select **Read-only dry-run** in Advanced Options before step 4. The camera attempts to mount its configuration volume without writing changes. To install afterwards, reconnect in DFU mode and repeat with dry-run off.
 
 ### 3. Check the picture and add a recorder
 
@@ -75,7 +74,7 @@ The local updater preserves Wi-Fi, passwords, orientation, bitrate and audio set
 | --- | --- |
 | Camera missing from the USB picker | Use a data cable and a direct port. Repeat the button sequence. On Linux, follow the installer's USB permissions instructions and reconnect. |
 | Upload stalls at the fast loader | Reconnect in DFU mode and clear **Fast EP1 Bulk-OUT upload** under **Advanced Options**. [Reported workaround](https://github.com/hcampbell98/nest-cam-local/issues/1). |
-| No Wi-Fi address after installation | Check the SSID and WPA2 settings. On Indoor, confirm you enabled the hardware override. If the startup script runs, try [USB Ethernet recovery](docs/TROUBLESHOOTING.md). |
+| No Wi-Fi address after installation | Check the SSID and WPA2 settings. If the startup script runs, try [USB Ethernet recovery](docs/TROUBLESHOOTING.md). |
 | Video drops out after mounting | Try RTSP over TCP so the camera can adapt its bitrate. Check Wi-Fi signal and the Outdoor antenna connection. |
 | No audio | Check the selected audio mode and client support. For hiss or gaps on older builds, [update first](#update-an-installed-camera). |
 
