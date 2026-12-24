@@ -7,6 +7,7 @@ import {
   extractBootstrapFromHd2,
   HAL_PATCH_V312,
   HD2_FIRMWARE_SIZE,
+  sha256Hex,
   V312_BLD_SHA256,
   V312_HAL_SHA256,
 } from '../fw/bootstrap';
@@ -24,6 +25,7 @@ import {
   AmbarellaLoader,
   HERO2_ALT_DDR_INIT_SEQ,
 } from '../usb/ambarella';
+import { JFFS2PUT_BIN, JFFS2PUT_SHA256 } from '../flasher/jffs2put';
 import { MockUsbTransport } from '../usb/transport';
 import {
   buildAutoreflashScript,
@@ -196,8 +198,8 @@ describe('payload and UBIFS autoreflash script generation', () => {
     expect(sh).not.toContain('flash_eraseall');
   });
 
-  it.each([false, true])('limits default installs to Indoor and Outdoor (dryRun=%s)', (dryRun) => {
-    const guard = 'if [ "$HWVER" != "4" ] && [ "$HWVER" != "5" ]; then';
+  it.each([false, true])('limits default installs to Dropcam Pro, Indoor and Outdoor (dryRun=%s)', (dryRun) => {
+    const guard = 'if [ "$HWVER" != "3" ] && [ "$HWVER" != "4" ] && [ "$HWVER" != "5" ]; then';
     const script = buildAutoreflashScript(false, dryRun);
     expect(script).toContain(guard);
     expect(script.indexOf(guard)).toBeLessThan(script.indexOf('# 5.'));
@@ -205,6 +207,27 @@ describe('payload and UBIFS autoreflash script generation', () => {
     expect(override).not.toContain(guard);
     expect(override).toContain('[ -f "$MNT/hwver" ] || fail');
     expect(override).toContain('hwver check bypassed');
+  });
+
+  it.each([false, true])('only takes the JFFS2 path for hwver 3 volumes without a UBI header (dryRun=%s)', (dryRun) => {
+    for (const override of [false, true]) {
+      const sh = buildAutoreflashScript(override, dryRun);
+      expect(sh).toContain('!= "UBI#" ]; then');
+      expect(sh.indexOf('jffs2put check /dev/mtd9 3')).toBeLessThan(sh.indexOf('/usr/sbin/ubiatt2048'));
+      expect(sh.includes('jffs2put install')).toBe(!dryRun);
+    }
+  });
+
+  it('installs every payload file on JFFS2 with the boot hook last', () => {
+    const line = buildAutoreflashScript(false).split('\n').find((l) => l.includes('jffs2put install'))!;
+    const names = [...line.matchAll(/ ([\w.]+):\d{3}/g)].map((m) => m[1]);
+    expect(names).toHaveLength(11);
+    expect(new Set(names).size).toBe(11);
+    expect(names.at(-1)).toBe('ie_auto.sh');
+  });
+
+  it('embeds the jffs2put helper intact', async () => {
+    expect(await sha256Hex(JFFS2PUT_BIN)).toBe(JFFS2PUT_SHA256);
   });
 
   it('builds a read-only dry-run script that writes zero bytes to flash', () => {
@@ -227,6 +250,7 @@ describe('payload and UBIFS autoreflash script generation', () => {
     });
     const paths = entries.map((e) => e.path);
     expect(paths).toContain('usr/sbin/ubiatt2048');
+    expect(paths).toContain('usr/sbin/jffs2put');
     expect(paths).toContain('usr/bin/autoreflash.sh');
     expect(paths).toContain('payload/SHA256SUMS');
     expect(paths).toContain('payload/shadow');

@@ -309,7 +309,7 @@ function renderStep1(): string {
   return `
     <section class="card">
       <h2>1. Open Camera &amp; Enter DFU Mode</h2>
-      <p class="subtitle">Gen 1 Indoor (A0005) and Outdoor cameras are supported. The diagram and disassembly steps show the Outdoor model.</p>
+      <p class="subtitle">Gen 1 Indoor (A0005) and Outdoor cameras are supported. <strong>Dropcam Pro support is experimental.</strong> The diagram and disassembly steps show the Outdoor model.</p>
 
       ${
         !webUsbOk
@@ -551,7 +551,7 @@ function renderStep2(): string {
           <div style="display:grid;gap:0.55rem;margin-top:0.65rem">
             <label class="check-label">
               <input type="checkbox" id="dry-run-mode" ${c.dryRun ? 'checked' : ''} />
-              <span>Read-only dry-run (verifies <code>mtd9</code> UBIFS without writing to flash)</span>
+              <span>Read-only dry-run (checks <code>mtd9</code> without writing to flash)</span>
             </label>
             <label class="check-label">
               <input type="checkbox" id="use-fast-bulk" ${state.useFastBulk ? 'checked' : ''} />
@@ -559,7 +559,7 @@ function renderStep2(): string {
             </label>
             <label class="check-label">
               <input type="checkbox" id="allow-unknown-hwver" ${c.allowUnknownHwver ? 'checked' : ''} />
-              <span>Allow unverified hardware revisions (skip the check for revisions 4 and 5)</span>
+              <span>Allow unverified hardware revisions (skip the check for revisions 3, 4 and 5)</span>
             </label>
           </div>
         </details>
@@ -618,7 +618,7 @@ function renderStep3(): string {
                     : ''
                 }${
                   state.config.dryRun
-                    ? 'Verifying UBIFS read-only on mtd9 and rebooting without writing to flash.'
+                    ? 'Checking mtd9 and rebooting without writing to flash.'
                     : 'Verifying checksums, installing to /mnt/dropcam, and rebooting into local mode.'
                 }
               </span>
@@ -629,11 +629,11 @@ function renderStep3(): string {
       ${
         state.flashDone
           ? `<div class="banner ok">
-              <strong>${state.config.dryRun ? 'Dry-run complete! Safe to unplug USB.' : 'Flash complete! Safe to unplug USB.'}</strong>
+              <strong>${state.config.dryRun ? 'Dry-run finished' : 'Installation finished'}</strong>
               ${
                 state.config.dryRun
-                  ? 'Camera verified UBIFS read-only and rebooted without modifying flash.'
-                  : 'Camera has finished installing to /mnt/dropcam and rebooted into local mode. You can now unplug USB and reassemble the front covers.'
+                  ? 'This page cannot see the result. If the camera passed, it has rebooted and its LED is on. If <code>10.9.9.1</code> still answers a ping, it found a problem and nothing was written.'
+                  : 'This page cannot see the result. Wait for the camera to join Wi-Fi before you unplug USB and reassemble it. If <code>10.9.9.1</code> still answers a ping, the installer stopped: run <code>telnet 10.9.9.1</code> and read <code>/tmp/install.log</code>.'
               }
             </div>`
           : ''
@@ -783,7 +783,7 @@ function render(): void {
         <div class="brand">
           <div>
             <h1>nest-cam-local Flasher</h1>
-            <p>Gen 1 Nest Cam Indoor and Outdoor (RTSP + ONVIF)</p>
+            <p>Gen 1 Nest Cam Indoor and Outdoor, Dropcam Pro beta (RTSP + ONVIF)</p>
           </div>
         </div>
         ${statusPill}
@@ -965,8 +965,8 @@ function startFinalizeCountdown(isSim: boolean): void {
       state.progressSent = state.progressTotal;
       appendLog(
         state.config.dryRun
-          ? 'Dry-run window complete. Camera rebooted without modifying flash; safe to unplug USB.'
-          : 'Install window complete! Camera has rebooted into local mode. Safe to unplug USB.',
+          ? 'Dry-run window complete. If the camera passed, it has rebooted.'
+          : 'Install window complete. Wait for the camera to join Wi-Fi before unplugging USB.',
       );
       render();
       return;
