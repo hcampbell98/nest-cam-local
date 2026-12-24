@@ -95,7 +95,7 @@ Then restart `nest_rtsp` (`killall nest_rtsp`).
 
 ### Colors Look Wrong (Purple/Green Tint)
 
-- Check `cat /mnt/dropcam/hwver`. The installer accepts `4` (Indoor A0005) and `5` (Outdoor) by default.
+- Check `cat /mnt/dropcam/hwver`. The installer accepts `3` ([Dropcam Pro beta](DROPCAM_PRO.md)), `4` (Indoor A0005) and `5` (Outdoor) by default.
 - Verify the stock ISP calibration files exist on the rootfs:
 
   ```sh

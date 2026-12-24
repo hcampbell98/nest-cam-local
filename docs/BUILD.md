@@ -6,6 +6,8 @@ The stock boot script runs [ie_auto.sh](../ie_auto.sh) from the writable UBIFS v
 
 **Keep the existing UBIFS volume on `mtd9`.** The older Dropcam-Rooter workflow erases this partition and writes JFFS2. Running it on these Nest cameras can destroy factory calibration data.
 
+The Dropcam Pro keeps its settings on JFFS2, which the installer's RAM kernel can't mount. [jffs2put.c](../web/firmware/jffs2put.c) adds files to empty blocks on that partition. After changing it, run `python3 tests/test_jffs2put.py` and `web/firmware/build.sh`.
+
 ## Build the camera binaries
 
 Run these commands from the repository root on Debian or Ubuntu.
