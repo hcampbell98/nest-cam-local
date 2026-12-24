@@ -1407,11 +1407,23 @@ static void poll_rtsp(int srv_fd, int iav_fd) {
     }
 }
 
-/* ---- Night Vision Hardware Control (hwver=5 Nest Cam Outdoor) ---- */
-#define NV_IR_PWR_GPIO_DIR "/sys/class/gpio/gpio45/direction"
-#define NV_IR_PWR_GPIO_VAL "/sys/class/gpio/gpio45/value"
-#define NV_IR_DIR_GPIO_DIR "/sys/class/gpio/gpio46/direction"
-#define NV_IR_DIR_GPIO_VAL "/sys/class/gpio/gpio46/value"
+/* ---- Night Vision Hardware Control ---- */
+typedef struct {
+    int      coil;       /* IR-cut filter coil strobe GPIO */
+    int      dir;        /* IR-cut filter direction GPIO (0=day/filter-in, 1=night/filter-out) */
+    int      ir_power;   /* IR LED ring enable GPIO, or -1 if always powered */
+    bool     coil_high;  /* level that energizes the coil */
+    uint32_t pulse_ms;
+} nv_board_t;
+
+/* Nest Cam Indoor and Outdoor (hwver 4 and 5) */
+static const nv_board_t NV_BOARD_NEST = { 45, 46, -1, false, 300u };
+/* Dropcam Pro (hwver 3), where GPIO 45/46 drive the status LED instead. Pins and
+ * strobe sequence follow the Droprcam Pro profile. */
+static const nv_board_t NV_BOARD_PRO  = { 88, 89, 16, true, 100u };
+static const nv_board_t *g_nv_board = &NV_BOARD_NEST;
+
+#define HWVER_PATH         "/mnt/dropcam/hwver"
 #define NV_IR_PWM_PATH     "/sys/class/backlight/pwm-backlight.0/brightness"
 #define NV_CTRL_PATH       "/tmp/night_vision"
 #define NV_STATUS_PATH     "/tmp/night_vision.status"
@@ -1432,6 +1444,7 @@ typedef struct {
     nv_mode_t    mode;
     bool         active;            /* false = day, true = night */
     bool         hw_ready;
+    bool         locked;            /* day only: never drive filter or IR hardware */
     bool         aaa_stats_ready;   /* DSP CFA/RGB 3A statistics enabled */
     illuminant_t illuminant;        /* last ISP illuminant classification in Night mode */
     int          illum_vis_pct;     /* % center tiles outside 850nm IR cluster */
@@ -1591,12 +1604,34 @@ static bool write_sysfs_str(const char *path, const char *val) {
     return n == (ssize_t)len;
 }
 
+static bool gpio_write(int pin, const char *attr, const char *val) {
+    char path[64];
+    if (pin < 0) return true;
+    snprintf(path, sizeof(path), "/sys/class/gpio/gpio%d/%s", pin, attr);
+    return write_sysfs_str(path, val);
+}
+
+static bool nv_coil_set(bool energize) {
+    return gpio_write(g_nv_board->coil, "value", energize == g_nv_board->coil_high ? "1" : "0");
+}
+
+static int read_hwver(void) {
+    int v = 0;
+    FILE *f = fopen(HWVER_PATH, "r");
+    if (!f) return 0;
+    if (fscanf(f, "%d", &v) != 1) v = 0;
+    fclose(f);
+    return v;
+}
+
 static void nv_set_ir_pwm(nv_state_t *nv, int pwm) {
+    if (nv->locked) return;
     if (pwm < 0) pwm = 0;
     if (pwm > 500) pwm = 500;
     if (nv->ir_pwm == pwm && nv->hw_ready) return;
     char buf[16];
     snprintf(buf, sizeof(buf), "%d", pwm);
+    gpio_write(g_nv_board->ir_power, "value", pwm > 0 ? "1" : "0");
     if (write_sysfs_str(NV_IR_PWM_PATH, buf)) {
         nv->ir_pwm = pwm;
     }
@@ -1705,34 +1740,45 @@ static void nv_set_isp_bw(int iav_fd, bool bw) {
 }
 
 static void nv_pulse_ir_filter(nv_state_t *nv, bool night_open) {
-    /* Set mount direction (0=day/filter-in, 1=night/filter-out), then energize active-low coil for 300ms */
-    write_sysfs_str(NV_IR_DIR_GPIO_VAL, night_open ? "1" : "0");
-    write_sysfs_str(NV_IR_PWR_GPIO_VAL, "0");
+    if (nv->locked) return;
+    /* Set filter direction, then energize the coil briefly */
+    gpio_write(g_nv_board->dir, "value", night_open ? "1" : "0");
+    nv_coil_set(true);
     nv->coil_energized = true;
-    nv->coil_off_ms = mono_ms() + 300u;
+    nv->coil_off_ms = mono_ms() + g_nv_board->pulse_ms;
 }
 
 static void nv_poll_coil(nv_state_t *nv) {
     if (!nv->coil_energized) return;
     if ((int32_t)(mono_ms() - nv->coil_off_ms) >= 0) {
-        write_sysfs_str(NV_IR_PWR_GPIO_VAL, "1");
+        nv_coil_set(false);
         nv->coil_energized = false;
     }
 }
 
-static void nv_init(nv_state_t *nv, nv_mode_t mode) {
+static void nv_init(nv_state_t *nv, nv_mode_t mode, bool locked) {
     memset(nv, 0, sizeof(*nv));
+    nv->locked = locked;
+    if (locked) mode = NV_MODE_OFF;
     nv->mode = mode;
     nv->cooldown_ms = 30000u;
     nv->ir_pwm = -1;
 
-    /* Ensure gpio45/gpio46 are exported; set gpio45 HIGH (coil off) atomically first */
-    write_sysfs_str("/sys/class/gpio/export", "45");
-    write_sysfs_str("/sys/class/gpio/export", "46");
-    bool ok1 = write_sysfs_str(NV_IR_PWR_GPIO_DIR, "high");
-    bool ok2 = write_sysfs_str(NV_IR_DIR_GPIO_DIR, "low");
-    nv->hw_ready = ok1 && ok2;
-    nv_set_ir_pwm(nv, 0);
+    if (!locked) {
+        /* Export the pins and set the coil to its idle level atomically first */
+        const int pins[3] = { g_nv_board->coil, g_nv_board->dir, g_nv_board->ir_power };
+        for (int i = 0; i < 3; i++) {
+            char num[12];
+            if (pins[i] < 0) continue;
+            snprintf(num, sizeof(num), "%d", pins[i]);
+            write_sysfs_str("/sys/class/gpio/export", num);
+        }
+        bool ok1 = gpio_write(g_nv_board->coil, "direction", g_nv_board->coil_high ? "low" : "high");
+        bool ok2 = gpio_write(g_nv_board->dir, "direction", "low");
+        bool ok3 = gpio_write(g_nv_board->ir_power, "direction", "low");
+        nv->hw_ready = ok1 && ok2 && ok3;
+        nv_set_ir_pwm(nv, 0);
+    }
 
     /* Create default control file if missing */
     if (access(NV_CTRL_PATH, F_OK) != 0) {
@@ -1747,12 +1793,14 @@ static void nv_init(nv_state_t *nv, nv_mode_t mode) {
 }
 
 static void nv_shutdown(nv_state_t *nv) {
-    write_sysfs_str(NV_IR_PWR_GPIO_VAL, "1");
+    if (nv->locked) return;
+    nv_coil_set(false);
     nv->coil_energized = false;
     nv_set_ir_pwm(nv, 0);
 }
 
 static void nv_read_ctrl_file(nv_state_t *nv) {
+    if (nv->locked) return;
     int fd = open(NV_CTRL_PATH, O_RDONLY);
     if (fd < 0) return;
     char buf[32];
@@ -2438,6 +2486,7 @@ int main(int argc, char **argv) {
     bool slow_shutter = true;
     int audio_requested = 0;
     nv_mode_t nv_mode = NV_MODE_AUTO;
+    bool pro_night_vision = false;
     const char *auth_conf = "/mnt/dropcam/onvif.conf";
 
     for (int i = 1; i < argc; i++) {
@@ -2459,6 +2508,7 @@ int main(int argc, char **argv) {
             int s = atoi(argv[++i]);
             g_snap_interval_ms = s > 0 ? (uint32_t)s * 1000 : 0;
         }
+        else if (strcmp(argv[i], "--pro-night-vision") == 0) pro_night_vision = true;
         else if (strcmp(argv[i], "--nv") == 0 && i + 1 < argc) {
             const char *m = argv[++i];
             if (strcmp(m, "on") == 0) nv_mode = NV_MODE_ON;
@@ -2563,7 +2613,12 @@ int main(int argc, char **argv) {
     awb_apply(fd, &ae);
 
     nv_state_t nv;
-    nv_init(&nv, nv_mode);
+    bool is_pro = read_hwver() == 3;
+    if (is_pro) g_nv_board = &NV_BOARD_PRO;
+    nv_init(&nv, nv_mode, is_pro && !pro_night_vision);
+    if (nv.locked) {
+        fprintf(stderr, "[nv] Dropcam Pro: night vision disabled (enable with --pro-night-vision)\n");
+    }
     nv.aaa_stats_ready = isp_init_aaa_stats(fd);
     if (nv.mode == NV_MODE_ON) {
         nv_apply_state(fd, &nv, &ae, true, "startup on");

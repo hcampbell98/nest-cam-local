@@ -98,6 +98,24 @@ fi
     done
   ) &
 
+  # Dropcam Pro (hwver 3) only: its Wi-Fi interface can be left or dropped to the down
+  # state, which stops wpa_supplicant from associating. Bring it back when that happens.
+  if [ "$(tr -d '\r\n ' < /mnt/dropcam/hwver 2>/dev/null)" = "3" ]; then
+    (
+      while true; do
+        sleep 15
+        if ! pidof wpa_supplicant_real >/dev/null 2>&1 && ! pidof wpa_supplicant >/dev/null 2>&1; then
+          ifconfig wlan0 up 2>/dev/null
+          wpa_supplicant -iwlan0 -c/mnt/dropcam/wpa_supplicant.conf -Dnl80211 -B
+        elif ! ifconfig wlan0 2>/dev/null | grep -q 'UP '; then
+          ifconfig wlan0 up 2>/dev/null
+          iw dev wlan0 set power_save off 2>/dev/null
+          wpa_cli -i wlan0 -p /var/run/wpa_supplicant reconnect >/dev/null 2>&1
+        fi
+      done
+    ) &
+  fi
+
   # Optional post-boot user hook (e.g. for local RTSP streamer)
   if [ -x /mnt/dropcam/local_start.sh ]; then
     /mnt/dropcam/local_start.sh >/tmp/local_start.log 2>&1 &
