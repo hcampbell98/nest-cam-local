@@ -1,6 +1,6 @@
 # Test the Dropcam Pro beta
 
-> **Experimental.** Nobody has run this installer on a physical Dropcam Pro yet. It has been tested against the Linux JFFS2 driver with simulated flash. Only use a camera you can afford to lose.
+> **Experimental.** One tester has [installed this on a Dropcam Pro](https://github.com/hcampbell98/nest-cam-local/pull/11#issuecomment-8057284898) with working video and microphone. They also saw Wi-Fi drops, a green picture and unreliable RTSP. Only use a camera you can afford to lose.
 
 The Dropcam Pro (`hwver=3`) has the same AR0330 sensor, WM8974 audio codec and AR6233 Wi-Fi chip as the first-generation Nest Cam Indoor and Outdoor. Its settings partition and night vision wiring are different. The Dropcam HD (`hwver` 1 and 2) has a different sensor and isn't supported.
 
@@ -10,8 +10,9 @@ The Dropcam Pro (`hwver=3`) has the same AR0330 sensor, WM8974 audio codec and A
 2. In that folder, run `python3 -m http.server 8000 --bind 127.0.0.1` (`py -m http.server 8000 --bind 127.0.0.1` on Windows).
 3. Open `http://localhost:8000` in desktop Chrome, Edge or Brave.
 4. Unplug the camera. Hold its boot button while connecting it to the computer, then release it after two seconds. On Dropcams the button is usually behind a pinhole in the back of the case. The LED stays dark.
-5. Follow the installer. **Run it once with Read-only dry-run selected** in Advanced Options. The page can't see the result, so wait two minutes and run `ping 10.9.9.1`. No reply and a lit LED mean the camera passed and rebooted. A reply means it found a problem: stop and [collect the log](#if-the-installer-stops).
-6. Reconnect in boot mode, clear the dry-run option and flash. Check the result the same way, then find the camera in your router's device list. Leave **Allow unverified hardware revisions** clear. Start with audio set to **Off**.
+5. Follow the installer. **Run it once with Read-only dry-run selected** in Advanced Options. The page can't see the result, so wait two minutes and run `ping 10.9.9.1`. If there's no reply, the camera has rebooted. If it replies, [read the log](#if-the-camera-doesnt-reboot) before you continue.
+   In 1.3.0-local-rc1 the camera may not reboot after a pass. If the log says `DRY-RUN PASSED`, unplug it and plug it back in.
+6. Reconnect in boot mode, clear the dry-run option and flash. Check the result the same way. A finished install says `Installed all files`. Then find the camera in your router's device list. The status light stays off once the camera is running this firmware. Leave **Allow unverified hardware revisions** clear. Start with audio set to **Off**.
 
 The installer adds its files to empty flash blocks and leaves blocks that hold your existing files alone. The new files take effect when the last page is written, so an interruption before then leaves the original setup in place. It replaces an existing Dropcam-Rooter or Droprcam startup hook. It doesn't make a backup.
 
@@ -23,10 +24,12 @@ Comment on the pull request linked from the prerelease with:
 - Whether the dry run and the installation completed
 - Whether it joined Wi-Fi, and stayed connected for an hour
 - Whether `rtsp://CAMERA_IP:554/stream1` plays, with a snapshot from `http://CAMERA_IP/snapshot.jpg`
-- Whether colors and orientation look right
+- Whether colors and orientation look right, and which orientation you picked in the installer
 - Whether microphone audio works after setting `/mnt/dropcam/audio.mode` to `mic`
 
 Remove Wi-Fi names, passwords and serial numbers from anything you post.
+
+If the picture is upside down, set `MIRROR_MODE=3` in `/mnt/dropcam/camera.conf`, or `0` if it's already `3`. Then unplug the camera and plug it back in. Changing `local_start.sh` has no effect.
 
 If the colors are wrong, set `EXTRA_RTSP_ARGS="-y 1"` in `/mnt/dropcam/camera.conf` and run `killall nest_rtsp`. Try `-y 0` and `-y 3` as well, and report which one looks right.
 
@@ -42,7 +45,7 @@ EXTRA_RTSP_ARGS="--pro-night-vision --nv off"
 
 Run `echo on > /tmp/night_vision`, then `echo off > /tmp/night_vision`. You should hear one short click each time. If the filter doesn't move, the picture stays pink, or the camera gets unusually warm, unplug it, remove the option and report what happened.
 
-## If the installer stops
+## If the camera doesn't reboot
 
 The camera stays available over USB at `10.9.9.1`. Set your computer's USB network adapter to `10.9.9.2` with netmask `255.255.255.0`, then run:
 
@@ -50,6 +53,8 @@ The camera stays available over USB at `10.9.9.1`. Set your computer's USB netwo
 telnet 10.9.9.1
 cat /tmp/install.log /tmp/install_error.log
 ```
+
+`DRY-RUN PASSED` or `Installed all files` means it worked. Unplug the camera and plug it back in.
 
 `not enough empty flash blocks` means the partition is too full to install without erasing data. Report the full line. If the log says the flash state is unknown, leave the camera plugged in and ask for help on the pull request.
 

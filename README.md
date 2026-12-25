@@ -10,7 +10,7 @@ Use a first-generation Nest Cam Indoor or Outdoor with a local video recorder. T
 | --- | --- | --- |
 | Nest Cam Outdoor, first generation (wired) | `hwver=5` | Original development model. [UniFi Protect and night vision](https://github.com/hcampbell98/nest-cam-local/issues/1) and [microphone capture on two units](https://github.com/hcampbell98/nest-cam-local/issues/6#issuecomment-7661672200). |
 | Nest Cam Indoor, first generation (2015, A0005) | `hwver=4` | [Video, microphone and motion events on a HiLook DVR, plus two-way audio through go2rtc and Home Assistant](https://github.com/hcampbell98/nest-cam-local/issues/6#issuecomment-7499628986). |
-| Dropcam Pro | `hwver=3` | Experimental. Tested with simulated flash only. [Read the beta guide first](docs/DROPCAM_PRO.md). |
+| Dropcam Pro | `hwver=3` | Experimental. [Video and microphone on one camera](https://github.com/hcampbell98/nest-cam-local/pull/11#issuecomment-8057284898), with some bugs. [Read the beta guide first](docs/DROPCAM_PRO.md). |
 
 The installer accepts these revisions by default. Leave **Allow unverified hardware revisions** unchecked.
 
