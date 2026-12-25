@@ -213,9 +213,8 @@ umount "$MNT" || fail "umount $MNT failed."
 ubidetach -d 0 /dev/ubi_ctrl 2>/dev/null || true
 sync
 
-log "Dry-run complete! Rebooting camera cleanly..."
-sleep 1
-reboot -f`
+log "Dry-run complete!"
+restart_camera`
     : `# 5. Stage files atomically onto /mnt/adc (preserves all factory calibration files)
 STAGE="$MNT/.webflash.$$"
 rm -rf "$STAGE"
@@ -252,9 +251,8 @@ umount "$MNT" || fail "umount $MNT failed."
 ubidetach -d 0 /dev/ubi_ctrl 2>/dev/null || true
 sync
 
-log "Installation complete! Rebooting camera into local mode..."
-sleep 1
-reboot -f`;
+log "Installation complete!"
+restart_camera`;
 
   return `#!/bin/sh
 LOG="/tmp/install.log"
@@ -274,6 +272,19 @@ fail() {
   ubidetach -d 0 /dev/ubi_ctrl 2>/dev/null || true
   echo "[nest-cam-local] Leaving USB recovery shell active at 10.9.9.1 (telnet)." | tee -a "$LOG"
   exit 1
+}
+
+# A Dropcam Pro stayed in this RAM kernel after "reboot -f". The kernel shuts down
+# every driver before it resets the chip, so if that has not finished in 15 seconds,
+# write the same A5s soft-reset register the kernel uses.
+restart_camera() {
+  log "Finished. Rebooting camera..."
+  log "If it is still on after a minute, it is safe to unplug it and plug it back in."
+  sleep 1
+  reboot -f &
+  sleep 15
+  devmem 0x70170068 32 0
+  devmem 0x70170068 32 1
 }
 
 log "Starting autonomous installer${dryRun ? ' (DRY-RUN READ-ONLY MODE)' : ''}..."
@@ -315,9 +326,7 @@ if [ "$(dd if=/dev/mtd9 bs=2048 count=1 2>/dev/null | head -c 4)" != "UBI#" ]; t
     log "Found a Dropcam Pro (hwver=3) JFFS2 volume."
 ${jffs2Block}
     sync
-    log "Done. Rebooting camera..."
-    sleep 1
-    reboot -f
+    restart_camera
     exit 0
   fi
   grep -q 'no JFFS2 data' /tmp/jffs2.log || fail "JFFS2 check failed: $(tail -n 1 /tmp/jffs2.log)"

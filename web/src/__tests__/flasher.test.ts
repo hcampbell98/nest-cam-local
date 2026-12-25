@@ -218,6 +218,14 @@ describe('payload and UBIFS autoreflash script generation', () => {
     }
   });
 
+  it.each([false, true])('resets the chip directly if the kernel reboot stalls (dryRun=%s)', (dryRun) => {
+    const sh = buildAutoreflashScript(false, dryRun);
+    expect(sh.match(/^ *reboot -f/gm)).toEqual(['  reboot -f']);
+    expect(sh).toMatch(/reboot -f &\n  sleep 15\n  devmem 0x70170068 32 0\n  devmem 0x70170068 32 1\n/);
+    // One call per partition type, after the volume has been synced.
+    expect(sh.match(/sync\n(?:\n|.*log .*\n)*? *restart_camera$/gm)).toHaveLength(2);
+  });
+
   it('installs every payload file on JFFS2 with the boot hook last', () => {
     const line = buildAutoreflashScript(false).split('\n').find((l) => l.includes('jffs2put install'))!;
     const names = [...line.matchAll(/ ([\w.]+):\d{3}/g)].map((m) => m[1]);

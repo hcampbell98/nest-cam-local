@@ -632,8 +632,8 @@ function renderStep3(): string {
               <strong>${state.config.dryRun ? 'Dry-run finished' : 'Installation finished'}</strong>
               ${
                 state.config.dryRun
-                  ? 'This page cannot see the result. If the camera passed, it has rebooted and its LED is on. If <code>10.9.9.1</code> still answers a ping, it found a problem and nothing was written.'
-                  : 'This page cannot see the result. Wait for the camera to join Wi-Fi before you unplug USB and reassemble it. If <code>10.9.9.1</code> still answers a ping, the installer stopped: run <code>telnet 10.9.9.1</code> and read <code>/tmp/install.log</code>.'
+                  ? 'This page cannot see the result. The camera should reboot by itself. If <code>10.9.9.1</code> still answers a ping, run <code>telnet 10.9.9.1</code> and read <code>/tmp/install.log</code>. If it says <code>DRY-RUN PASSED</code>, unplug the camera and plug it back in.'
+                  : 'This page cannot see the result. Wait for the camera to join Wi-Fi before you unplug USB and reassemble it. If <code>10.9.9.1</code> still answers a ping, run <code>telnet 10.9.9.1</code> and read <code>/tmp/install.log</code>. If it says <code>Finished</code>, unplug the camera and plug it back in.'
               }
             </div>`
           : ''
@@ -965,7 +965,7 @@ function startFinalizeCountdown(isSim: boolean): void {
       state.progressSent = state.progressTotal;
       appendLog(
         state.config.dryRun
-          ? 'Dry-run window complete. If the camera passed, it has rebooted.'
+          ? 'Dry-run window complete. The camera should have rebooted.'
           : 'Install window complete. Wait for the camera to join Wi-Fi before unplugging USB.',
       );
       render();
