@@ -26,12 +26,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download v1.3.0-local-rc2 --pattern 'nest_rtsp' -D nest_rtsp
-          gh release download v1.3.0-local-rc2 --pattern 'nest_onvif' -D nest_onvif
-          gh release download v1.3.0-local-rc2 --pattern 'dropbear' -D dropbear
+          gh release download v1.3.0-local-rc3 --pattern 'nest_rtsp' -D nest_rtsp
+          gh release download v1.3.0-local-rc3 --pattern 'nest_onvif' -D nest_onvif
+          gh release download v1.3.0-local-rc3 --pattern 'dropbear' -D dropbear
           chmod +x nest_rtsp/nest_rtsp nest_onvif/nest_onvif dropbear/dropbear
           sha256sum -c - <<'EOF'
-          a6cc077e21ac73a06fb891f2bab2ba3f6e00d2cd01f2950393e02a5abb430c36  nest_rtsp/nest_rtsp
+          7add9e5fde16692e261a65a47610582543855045aabafede805bbed72a1587c6  nest_rtsp/nest_rtsp
           95b3a5308091f841a9865a28db075e5a2f38b77ca9f85e95730a68ed1f5430fb  nest_onvif/nest_onvif
           ea7080eb8ca7c75edd0e848781173f48c3b59b00b68e88bf53556394acaa298e  dropbear/dropbear
           EOF
