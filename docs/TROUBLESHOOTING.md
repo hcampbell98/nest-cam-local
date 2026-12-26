@@ -85,17 +85,18 @@ killall nest_onvif
 
 ### Video Is Upside-Down or Mirrored
 
-`local_start.sh` passes `-m 3` by default for an upside-down mount. Edit `/mnt/dropcam/local_start.sh` and change `-m 3` to:
-- `-m 0`: normal (upright)
-- `-m 1`: horizontal flip
-- `-m 2`: vertical flip
-- `-m 3`: 180-degree rotation
+Set `MIRROR_MODE` in `/mnt/dropcam/camera.conf`. The installer writes your chosen orientation there, and it overrides the default in `local_start.sh`.
+
+- `MIRROR_MODE=0`: normal (upright)
+- `MIRROR_MODE=1`: horizontal flip
+- `MIRROR_MODE=2`: vertical flip
+- `MIRROR_MODE=3`: 180-degree rotation (upright on the Dropcam Pro)
 
 Then restart `nest_rtsp` (`killall nest_rtsp`).
 
 ### Colors Look Wrong (Purple/Green Tint)
 
-- Check `cat /mnt/dropcam/hwver`. The installer accepts `4` (Indoor A0005) and `5` (Outdoor) by default.
+- Check `cat /mnt/dropcam/hwver`. The installer accepts `3` ([Dropcam Pro beta](DROPCAM_PRO.md)), `4` (Indoor A0005) and `5` (Outdoor) by default.
 - Verify the stock ISP calibration files exist on the rootfs:
 
   ```sh

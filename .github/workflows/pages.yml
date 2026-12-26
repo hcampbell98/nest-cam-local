@@ -26,13 +26,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download v1.2.3-local --pattern 'nest_rtsp' -D nest_rtsp
-          gh release download v1.2.3-local --pattern 'nest_onvif' -D nest_onvif
-          gh release download v1.2.3-local --pattern 'dropbear' -D dropbear
+          gh release download v1.3.0-local-rc2 --pattern 'nest_rtsp' -D nest_rtsp
+          gh release download v1.3.0-local-rc2 --pattern 'nest_onvif' -D nest_onvif
+          gh release download v1.3.0-local-rc2 --pattern 'dropbear' -D dropbear
           chmod +x nest_rtsp/nest_rtsp nest_onvif/nest_onvif dropbear/dropbear
           sha256sum -c - <<'EOF'
-          1210bbc40d301dec0b812d71764a55dccef6e25999f7150a28a8fe515897a49c  nest_rtsp/nest_rtsp
-          96edefe3073253f241075f3f561a3a17af8b4712ae36c2b72bf9349ea226200f  nest_onvif/nest_onvif
+          a6cc077e21ac73a06fb891f2bab2ba3f6e00d2cd01f2950393e02a5abb430c36  nest_rtsp/nest_rtsp
+          95b3a5308091f841a9865a28db075e5a2f38b77ca9f85e95730a68ed1f5430fb  nest_onvif/nest_onvif
           ea7080eb8ca7c75edd0e848781173f48c3b59b00b68e88bf53556394acaa298e  dropbear/dropbear
           EOF
 
@@ -47,6 +47,9 @@ jobs:
           51b106565603e7b63e3f023681623892ae023a865ce90000dcc53952bb7fe958  /tmp/gopro-usb-tools/zImage
           00b68550840170d684f5a9511fdf7e461e79f7c1d5b08c677ca61ef6d75c3afc  /tmp/gopro-usb-tools/initrd.lzma
           EOF
+
+      - name: Test the JFFS2 installer
+        run: python3 tests/test_jffs2put.py
 
       - name: Stage WebUSB flasher assets
         run: ./scripts/prepare-web-assets.sh /tmp/gopro-usb-tools

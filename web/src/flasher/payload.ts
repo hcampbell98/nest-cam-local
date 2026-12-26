@@ -1,6 +1,7 @@
 import { sha256Hex } from '../fw/bootstrap';
 import { generateShadowFile } from '../crypto/shadow';
 import type { CpioEntry } from '../initrd/cpio';
+import { JFFS2PUT_BIN } from './jffs2put';
 import { UBIATT2048_BIN } from './ubiatt2048';
 
 export type MirrorMode = 0 | 1 | 2 | 3;
@@ -73,7 +74,7 @@ export function buildCameraConf(config: CameraConfig): string {
   const statusLed: StatusLedMode =
     config.statusLed === 'off' || config.statusLed === 'viewing' ? config.statusLed : 'on';
   return [
-    '# Gen 1 Nest Cam Indoor and Outdoor runtime settings (preserved across firmware updates).',
+    '# Runtime settings (preserved across firmware updates).',
     `MIRROR_MODE=${mirror}`,
     `MAX_BITRATE=${maxBps}`,
     `MIN_BITRATE=${minBps}`,
@@ -178,8 +179,12 @@ export function buildLocalStartSh(config?: CameraConfig): string {
   ].join('\n');
 }
 
+/** ie_auto.sh is last: it is the hook that starts everything else. */
+const JFFS2_FILES =
+  'local_start.sh:755 nest_rtsp:755 nest_onvif:755 dropbear:755 wpa_supplicant.conf:600 onvif.conf:600 camera.conf:644 audio.mode:644 VERSION:644 shadow:600 ie_auto.sh:755';
+
 /**
- * Autonomous UBIFS installer script placed at /usr/bin/autoreflash.sh inside
+ * Autonomous installer script placed at /usr/bin/autoreflash.sh inside
  * the concatenated initramfs. The stock initrd /init automatically invokes it
  * when "autoreflash" is present in /proc/cmdline.
  *
@@ -187,7 +192,11 @@ export function buildLocalStartSh(config?: CameraConfig): string {
  *  - Verifies SHA-256 of every staged payload file before touching flash.
  *  - Mounts /dev/mtd9 as native UBIFS (ubi0:adc) without erasing the partition,
  *    preserving all factory calibration and identity files untouched.
- *  - Accepts hwver 4 (Indoor) and 5 (Outdoor) unless explicitly overridden.
+ *  - On a Dropcam Pro (hwver 3) with a JFFS2 mtd9, which the RAM kernel cannot
+ *    mount, jffs2put appends the files to empty flash blocks instead. It never
+ *    erases a block that contains data.
+ *  - Accepts hwver 3 (Dropcam Pro), 4 (Indoor) and 5 (Outdoor) unless explicitly
+ *    overridden. The override does not apply to JFFS2.
  *  - Installs files via atomic temp-file + mv, syncs, unmounts, detaches UBI,
  *    and reboots only on complete success. On error, stays in the 10.9.9.1
  *    USB Ethernet recovery shell with diagnostics in /tmp/install_error.log.
@@ -198,9 +207,17 @@ export function buildAutoreflashScript(
 ): string {
   const hwverCheck = allowUnknownHwver
     ? 'echo "[installer] hwver check bypassed by user option (found: $HWVER)" | tee -a "$LOG"'
-    : `if [ "$HWVER" != "4" ] && [ "$HWVER" != "5" ]; then
-  fail "Unsupported hardware version hwver='$HWVER' (expected 4 for Indoor or 5 for Outdoor)."
+    : `if [ "$HWVER" != "3" ] && [ "$HWVER" != "4" ] && [ "$HWVER" != "5" ]; then
+  fail "Unsupported hardware version hwver='$HWVER' (expected 3 for Dropcam Pro, 4 for Indoor or 5 for Outdoor)."
 fi`;
+
+  const jffs2Block = dryRun
+    ? `    log "DRY-RUN PASSED: Dropcam Pro JFFS2 volume checked, SHA256SUMS verified. No bytes written to flash."`
+    : `    /usr/sbin/jffs2put install /dev/mtd9 3 "$PAYLOAD" ${JFFS2_FILES} >> "$LOG" 2>&1
+    RC=$?
+    [ "$RC" = "2" ] && fail "Writing the JFFS2 directory page failed. Do not unplug the camera. Flash state is unknown."
+    [ "$RC" = "0" ] || fail "JFFS2 installation failed. Existing files are unchanged."
+    log "Installed all files."`;
 
   const mountOpts = dryRun ? '-t ubifs -o ro' : '-t ubifs';
   const installBlock = dryRun
@@ -210,9 +227,8 @@ umount "$MNT" || fail "umount $MNT failed."
 ubidetach -d 0 /dev/ubi_ctrl 2>/dev/null || true
 sync
 
-log "Dry-run complete! Rebooting camera cleanly..."
-sleep 1
-reboot -f`
+log "Dry-run complete!"
+restart_camera`
     : `# 5. Stage files atomically onto /mnt/adc (preserves all factory calibration files)
 STAGE="$MNT/.webflash.$$"
 rm -rf "$STAGE"
@@ -249,9 +265,8 @@ umount "$MNT" || fail "umount $MNT failed."
 ubidetach -d 0 /dev/ubi_ctrl 2>/dev/null || true
 sync
 
-log "Installation complete! Rebooting camera into local mode..."
-sleep 1
-reboot -f`;
+log "Installation complete!"
+restart_camera`;
 
   return `#!/bin/sh
 LOG="/tmp/install.log"
@@ -273,7 +288,29 @@ fail() {
   exit 1
 }
 
-log "Starting autonomous UBIFS installer${dryRun ? ' (DRY-RUN READ-ONLY MODE)' : ''}..."
+# A Dropcam Pro stayed in this RAM kernel after "reboot -f". The kernel shuts down
+# every driver before it resets the chip, so if that has not finished in 15 seconds,
+# write the same A5s soft-reset register the kernel uses.
+restart_camera() {
+  log "Finished. Rebooting camera..."
+  log "If it is still on after a minute, it is safe to unplug it and plug it back in."
+  sleep 1
+  reboot -f &
+  sleep 15
+  devmem 0x70170068 32 0
+  devmem 0x70170068 32 1
+}
+
+# The Pro's sensor is mounted the other way up, so rotate the chosen orientation by 180 degrees.
+rotate_pro_orientation() {
+  MODE="$(sed -n 's/^MIRROR_MODE=\\([0-3]\\)$/\\1/p' "$PAYLOAD/camera.conf")"
+  [ -n "$MODE" ] || fail "Missing MIRROR_MODE in camera.conf."
+  sed -i "s/^MIRROR_MODE=.*/MIRROR_MODE=$((3 - MODE))/" "$PAYLOAD/camera.conf" || fail "Could not set the orientation."
+  SUM="$(cd "$PAYLOAD" && sha256sum camera.conf)"
+  sed -i "s/^.*  camera\\.conf$/$SUM/" "$PAYLOAD/SHA256SUMS" || fail "Could not update SHA256SUMS."
+}
+
+log "Starting autonomous installer${dryRun ? ' (DRY-RUN READ-ONLY MODE)' : ''}..."
 
 # 1. Verify staged payload integrity in RAM before touching NAND
 if [ ! -f "$PAYLOAD/SHA256SUMS" ]; then
@@ -303,6 +340,22 @@ if ! grep -q '^mtd9:' /proc/mtd; then
 fi
 log "Found /dev/mtd9: $(grep '^mtd9:' /proc/mtd)"
 
+# Dropcam Pro: a volume without a UBI header may be JFFS2. jffs2put check only reads.
+if [ "$(dd if=/dev/mtd9 bs=2048 count=1 2>/dev/null | head -c 4)" != "UBI#" ]; then
+  /usr/sbin/jffs2put check /dev/mtd9 3 > /tmp/jffs2.log 2>&1
+  RC=$?
+  cat /tmp/jffs2.log >> "$LOG"
+  if [ "$RC" = "0" ]; then
+    log "Found a Dropcam Pro (hwver=3) JFFS2 volume."
+    rotate_pro_orientation
+${jffs2Block}
+    sync
+    restart_camera
+    exit 0
+  fi
+  grep -q 'no JFFS2 data' /tmp/jffs2.log || fail "JFFS2 check failed: $(tail -n 1 /tmp/jffs2.log)"
+fi
+
 # 3. Attach UBI on mtd9 with VID header offset 2048 (BusyBox 1.23 ubiattach omits -O 2048)
 mkdir -p "$MNT"
 if [ ! -e /dev/ubi0 ]; then
@@ -328,6 +381,7 @@ log "Mounted /dev/mtd9 UBIFS at $MNT."
 HWVER="$(tr -d '\\r\\n ' < "$MNT/hwver")"
 ${hwverCheck}
 log "Verified camera hwver=$HWVER."
+[ "$HWVER" = "3" ] && rotate_pro_orientation
 
 ${installBlock}
 `;
@@ -374,6 +428,7 @@ export async function buildOverlayEntries(
     { path: 'usr/bin', mode: 0o040755 },
     { path: 'usr/sbin', mode: 0o040755 },
     { path: 'usr/sbin/ubiatt2048', mode: 0o100755, data: UBIATT2048_BIN },
+    { path: 'usr/sbin/jffs2put', mode: 0o100755, data: JFFS2PUT_BIN },
     { path: 'usr/bin/autoreflash.sh', mode: 0o100755, data: autoreflashSh },
     { path: 'payload', mode: 0o040755 },
     ...payloadFiles.map((f) => ({

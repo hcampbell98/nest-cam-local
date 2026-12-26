@@ -10,10 +10,11 @@ Use a first-generation Nest Cam Indoor or Outdoor with a local video recorder. T
 | --- | --- | --- |
 | Nest Cam Outdoor, first generation (wired) | `hwver=5` | Original development model. [UniFi Protect and night vision](https://github.com/hcampbell98/nest-cam-local/issues/1) and [microphone capture on two units](https://github.com/hcampbell98/nest-cam-local/issues/6#issuecomment-7661672200). |
 | Nest Cam Indoor, first generation (2015, A0005) | `hwver=4` | [Video, microphone and motion events on a HiLook DVR, plus two-way audio through go2rtc and Home Assistant](https://github.com/hcampbell98/nest-cam-local/issues/6#issuecomment-7499628986). |
+| Dropcam Pro | `hwver=3` | Experimental. [Video and microphone on one camera](https://github.com/hcampbell98/nest-cam-local/pull/11#issuecomment-8057284898), with some bugs. [Read the beta guide first](docs/DROPCAM_PRO.md). |
 
-The installer accepts revisions 4 and 5 by default. Leave **Allow unverified hardware revisions** unchecked for both cameras.
+The installer accepts these revisions by default. Leave **Allow unverified hardware revisions** unchecked.
 
-Both models use the Ambarella A5s. The [Nest Cam IQ Outdoor and first-generation Nest Doorbell](https://github.com/hcampbell98/nest-cam-local/issues/1#issuecomment-7245447663) are incompatible. Other Nest and Dropcam models are unverified.
+All three models use the Ambarella A5s. The [Nest Cam IQ Outdoor and first-generation Nest Doorbell](https://github.com/hcampbell98/nest-cam-local/issues/1#issuecomment-7245447663) are incompatible. Other Nest and Dropcam models are unverified.
 
 ## First installation
 
@@ -40,7 +41,7 @@ Hold the DFU button while plugging the camera into the computer. Release it afte
 1. Enter the Wi-Fi name and password. Choose an **ONVIF / RTSP** username and password for viewing, recording and updates. Set a separate **Root SSH Password** for administration.
 2. Choose **Normal** for an upright camera or **180°** for an upside-down mount. Audio defaults to **Off**. Select **Mic only** for sound with video, or **Two-way** for a client that supports talkback.
 3. Use the download link in the installer to get GoPro Hero2 v312 (`HD2-firmware.bin`). Select the file and wait for **Verified**. The browser extracts two components needed to start the installer in memory. It doesn't install GoPro firmware on the camera.
-4. Click **Flash Camera**. Keep USB power connected through the reboot, even after the USB device disappears. Wait until the installer says it's safe to unplug.
+4. Click **Flash Camera**. Keep USB power connected through the reboot, even after the USB device disappears. When the installer finishes, wait for the camera to join your network before unplugging it.
 
 For a read-only test, select **Read-only dry-run** in Advanced Options before step 4. The camera attempts to mount its configuration volume without writing changes. To install afterwards, reconnect in DFU mode and repeat with dry-run off.
 
@@ -62,7 +63,7 @@ See the [recorder setup guide](docs/NVR_SETUP.md) for UniFi Protect, Frigate, Ho
 
 ## Update an installed camera
 
-1. Download `nest-cam-local-update-*.tar.gz` from the [latest release](https://github.com/hcampbell98/nest-cam-local/releases/latest). Leave it compressed.
+1. Download `nest-cam-local-update-*.tar.gz` from the [latest release](https://github.com/hcampbell98/nest-cam-local/releases/latest). Leave it compressed. For a Dropcam Pro, use a [1.3.0 or later bundle](docs/DROPCAM_PRO.md#update) instead.
 2. Open `http://CAMERA_IP/update` on your local network and use the ONVIF / RTSP credentials.
 3. Select the archive and click **Upload & Install**. Keep the camera powered until services restart, then check the snapshot again.
 
