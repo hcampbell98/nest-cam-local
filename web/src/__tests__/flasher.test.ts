@@ -181,14 +181,19 @@ describe('payload and UBIFS autoreflash script generation', () => {
     expect(() => buildOnvifConf('admin', 'bad:pass')).toThrow();
   });
 
-  it('writes mirror and bitrate settings to camera.conf and sources it in local_start.sh', () => {
+  it('writes mirror, bitrate, and status LED settings to camera.conf and sources it in local_start.sh', () => {
     const conf = buildCameraConf(sampleCfg);
     expect(conf).toContain('MIRROR_MODE=0');
     expect(conf).toContain('MAX_BITRATE=2000000');
     expect(conf).toContain('MIN_BITRATE=600000');
+    expect(conf).toContain('STATUS_LED=on');
+    expect(buildCameraConf({ ...sampleCfg, statusLed: 'viewing' })).toContain('STATUS_LED=viewing');
+    expect(buildCameraConf({ ...sampleCfg, statusLed: 'off' })).toContain('STATUS_LED=off');
     const sh = buildLocalStartSh(sampleCfg);
     expect(sh).toContain('. /mnt/dropcam/camera.conf');
-    expect(sh).toContain('-b "$MAX_BITRATE" --min-bitrate "$MIN_BITRATE" -p 554 -m "$MIRROR_MODE"');
+    expect(sh).toContain(
+      '-b "$MAX_BITRATE" --min-bitrate "$MIN_BITRATE" -p 554 -m "$MIRROR_MODE" --status-led "$STATUS_LED"',
+    );
   });
 
   it('builds a safe UBIFS autoreflash script with VID-offset-2048 attach, ubidetach -d 0, and a hardware identity check', () => {

@@ -22,6 +22,7 @@ import {
   type AudioMode,
   type CameraConfig,
   type MirrorMode,
+  type StatusLedMode,
 } from './flasher/payload';
 import { fetchManifest, loadStagedAssets, type AssetManifest } from './flasher/assets';
 import { attachAccessibleValidation } from './ui/formValidation';
@@ -76,6 +77,7 @@ const state: AppState = {
     rootPassword: '',
     mirrorMode: 0,
     audioMode: 'off',
+    statusLed: 'on',
     maxBitrateKbps: 2200,
     minBitrateKbps: 600,
     allowUnknownHwver: false,
@@ -499,6 +501,17 @@ function renderStep2(): string {
           </div>
 
           <div class="field">
+            <label for="status-led">Status Light</label>
+            <select id="status-led" name="statusLed">
+              <option value="on" ${(c.statusLed ?? 'on') === 'on' ? 'selected' : ''}>On while running (default)</option>
+              <option value="viewing" ${c.statusLed === 'viewing' ? 'selected' : ''}>On while viewing</option>
+              <option value="off" ${c.statusLed === 'off' ? 'selected' : ''}>Off</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
             <label for="max-bitrate">Max Bitrate (kbps)</label>
             <input
               type="number"
@@ -907,6 +920,8 @@ function readConfigFromForm(form: HTMLFormElement): void {
   state.config.rootPassword = String(fd.get('rootPassword') ?? '');
   state.config.mirrorMode = Number(fd.get('mirrorMode') ?? 3) as MirrorMode;
   state.config.audioMode = String(fd.get('audioMode') ?? 'off') as AudioMode;
+  const rawLed = String(fd.get('statusLed') ?? 'on');
+  state.config.statusLed = (rawLed === 'viewing' || rawLed === 'off' ? rawLed : 'on') as StatusLedMode;
   state.config.maxBitrateKbps = Number(fd.get('maxBitrateKbps') ?? 2200);
   const fastBulkBox = document.getElementById('use-fast-bulk') as HTMLInputElement | null;
   if (fastBulkBox) state.useFastBulk = fastBulkBox.checked;

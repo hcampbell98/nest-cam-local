@@ -45,6 +45,7 @@ static const char *ci_strstr(const char *haystack, const char *needle) {
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include "nv12_jpeg.h"
+#include "status_led.h"
 #include "nest_audio.h"
 #include "nest_motion.h"
 
@@ -557,10 +558,18 @@ static void rtsp_log(const char *fmt, ...) {
     }
 }
 static int g_audio_caps;
+static status_led_state_t g_status_led;
 static rtsp_client_t *g_talker;
 static uint32_t g_last_talk_ms;
 static uint8_t g_talk_queue[TALK_BUFFER_SAMPLES];
 static size_t g_talk_len;
+
+static bool any_client_playing(void) {
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (g_clients[i].fd >= 0 && g_clients[i].playing) return true;
+    }
+    return false;
+}
 
 static void release_talker(void) {
     g_talker = NULL;
@@ -581,6 +590,7 @@ static void client_close(rtsp_client_t *c) {
     free(c->tx_queue);
     memset(c, 0, sizeof(*c));
     c->fd = -1;
+    status_led_update(&g_status_led, any_client_playing());
 }
 
 static void close_tcp(rtsp_client_t *c, const char *reason) {
@@ -1131,6 +1141,7 @@ static void handle_rtsp_request(rtsp_client_t *c, const char *req, int iav_fd) {
             rlen = rtsp_error(resp, sizeof(resp), cseq, "455 Method Not Valid in This State");
         } else {
             c->playing = true;
+            status_led_update(&g_status_led, true);
             c->wait_idr = c->tracks[TRACK_VIDEO].setup;
             if (c->wait_idr) ioctl(iav_fd, IAV_IOC_FORCE_IDR_EX, 1);
             rtsp_log("[rtsp] PLAY %s fd=%d tcp=%d video=%d mic=%d spk=%d",
@@ -1147,6 +1158,7 @@ static void handle_rtsp_request(rtsp_client_t *c, const char *req, int iav_fd) {
         rtsp_log("[rtsp] TEARDOWN from %s fd=%d", inet_ntoa(c->address), c->fd);
         rtsp_reply(c, resp, rlen);
         c->playing = false;
+        status_led_update(&g_status_led, any_client_playing());
         if (c->tx_len) c->closing = true;
         else client_close(c);
         return;
@@ -2487,6 +2499,7 @@ int main(int argc, char **argv) {
     int audio_requested = 0;
     nv_mode_t nv_mode = NV_MODE_AUTO;
     bool pro_night_vision = false;
+    status_led_mode_t led_mode = STATUS_LED_ON;
     const char *auth_conf = "/mnt/dropcam/onvif.conf";
 
     for (int i = 1; i < argc; i++) {
@@ -2514,6 +2527,9 @@ int main(int argc, char **argv) {
             if (strcmp(m, "on") == 0) nv_mode = NV_MODE_ON;
             else if (strcmp(m, "off") == 0) nv_mode = NV_MODE_OFF;
             else nv_mode = NV_MODE_AUTO;
+        }
+        else if (strcmp(argv[i], "--status-led") == 0 && i + 1 < argc) {
+            led_mode = status_led_parse_mode(argv[++i]);
         }
     }
 
@@ -2685,10 +2701,13 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    rtsp_log("[nest_rtsp] streaming %dx%d H.264 (%u..%u kbps, start=%u kbps, abr=%d, bayer=%u, nv=%s)",
+    rtsp_log("[nest_rtsp] streaming %dx%d H.264 (%u..%u kbps, start=%u kbps, abr=%d, bayer=%u, nv=%s, led=%s)",
              width, height, abr.min_bitrate / 1000u, abr.max_bitrate / 1000u,
              abr.cur_bitrate / 1000u, abr.enabled ? 1 : 0, bayer,
-             nv.mode == NV_MODE_ON ? "on" : nv.mode == NV_MODE_OFF ? "off" : "auto");
+             nv.mode == NV_MODE_ON ? "on" : nv.mode == NV_MODE_OFF ? "off" : "auto",
+             status_led_mode_name(led_mode));
+
+    status_led_init(&g_status_led, led_mode);
 
     fprintf(stderr, "[audio] microphone=%s speaker=%s\n",
             g_audio_caps & AUDIO_CAPTURE ? "enabled" : "off",
@@ -2728,6 +2747,7 @@ int main(int argc, char **argv) {
     }
 
     fprintf(stderr, "[nest_rtsp] shutting down...\n");
+    status_led_shutdown(&g_status_led);
     nv_shutdown(&nv);
     for (int i = 0; i < MAX_CLIENTS; i++) client_close(&g_clients[i]);
     audio_close();
