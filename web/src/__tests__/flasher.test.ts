@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
 import {
@@ -35,6 +37,7 @@ import {
   buildOverlayEntries,
   buildWpaSupplicantConf,
   type CameraConfig,
+  type MirrorMode,
 } from '../flasher/payload';
 
 describe('bootstrap extraction (prepare-bootstrap port)', () => {
@@ -224,6 +227,29 @@ describe('payload and UBIFS autoreflash script generation', () => {
     expect(sh).toMatch(/reboot -f &\n  sleep 15\n  devmem 0x70170068 32 0\n  devmem 0x70170068 32 1\n/);
     // One call per partition type, after the volume has been synced.
     expect(sh.match(/sync\n(?:\n|.*log .*\n)*? *restart_camera$/gm)).toHaveLength(2);
+  });
+
+  it('rotates only the Dropcam Pro orientation and keeps the manifest valid', () => {
+    const sh = buildAutoreflashScript(false);
+    const func = sh.match(/^rotate_pro_orientation\(\) \{\n[\s\S]*?^\}$/m)![0];
+    const dir = mkdtempSync(join(tmpdir(), 'pro-orientation-'));
+    try {
+      for (const mirrorMode of [0, 1, 2, 3] as const) {
+        writeFileSync(join(dir, 'camera.conf'), buildCameraConf({ ...sampleCfg, mirrorMode }));
+        writeFileSync(join(dir, 'VERSION'), '1\n');
+        execFileSync('sh', ['-c', 'sha256sum VERSION camera.conf > SHA256SUMS'], { cwd: dir });
+        execFileSync('sh', ['-c', `fail() { exit 1; }\n${func}\nrotate_pro_orientation && cd "$PAYLOAD" && sha256sum -c SHA256SUMS`], {
+          env: { ...process.env, PAYLOAD: dir },
+        });
+        const want = buildCameraConf({ ...sampleCfg, mirrorMode: (3 - mirrorMode) as MirrorMode });
+        expect(readFileSync(join(dir, 'camera.conf'), 'utf8')).toBe(want);
+      }
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+    expect(sh).toContain('[ "$HWVER" = "3" ] && rotate_pro_orientation');
+    expect(sh.match(/^ +rotate_pro_orientation$/gm)).toHaveLength(1);
+    expect(sh.indexOf('\n    rotate_pro_orientation')).toBeLessThan(sh.indexOf('jffs2put install'));
   });
 
   it('installs every payload file on JFFS2 with the boot hook last', () => {

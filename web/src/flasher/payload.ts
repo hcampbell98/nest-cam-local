@@ -287,6 +287,15 @@ restart_camera() {
   devmem 0x70170068 32 1
 }
 
+# The Pro's sensor is mounted the other way up, so rotate the chosen orientation by 180 degrees.
+rotate_pro_orientation() {
+  MODE="$(sed -n 's/^MIRROR_MODE=\\([0-3]\\)$/\\1/p' "$PAYLOAD/camera.conf")"
+  [ -n "$MODE" ] || fail "Missing MIRROR_MODE in camera.conf."
+  sed -i "s/^MIRROR_MODE=.*/MIRROR_MODE=$((3 - MODE))/" "$PAYLOAD/camera.conf" || fail "Could not set the orientation."
+  SUM="$(cd "$PAYLOAD" && sha256sum camera.conf)"
+  sed -i "s/^.*  camera\\.conf$/$SUM/" "$PAYLOAD/SHA256SUMS" || fail "Could not update SHA256SUMS."
+}
+
 log "Starting autonomous installer${dryRun ? ' (DRY-RUN READ-ONLY MODE)' : ''}..."
 
 # 1. Verify staged payload integrity in RAM before touching NAND
@@ -324,6 +333,7 @@ if [ "$(dd if=/dev/mtd9 bs=2048 count=1 2>/dev/null | head -c 4)" != "UBI#" ]; t
   cat /tmp/jffs2.log >> "$LOG"
   if [ "$RC" = "0" ]; then
     log "Found a Dropcam Pro (hwver=3) JFFS2 volume."
+    rotate_pro_orientation
 ${jffs2Block}
     sync
     restart_camera
@@ -357,6 +367,7 @@ log "Mounted /dev/mtd9 UBIFS at $MNT."
 HWVER="$(tr -d '\\r\\n ' < "$MNT/hwver")"
 ${hwverCheck}
 log "Verified camera hwver=$HWVER."
+[ "$HWVER" = "3" ] && rotate_pro_orientation
 
 ${installBlock}
 `;
