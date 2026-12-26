@@ -12,6 +12,12 @@ MIRROR_MODE=3
 MAX_BITRATE=2200000
 MIN_BITRATE=600000
 
+# Front status LED behavior:
+#   on      = solid on while running (default; green on Nest Cam, blue on Dropcam Pro)
+#   viewing = lit only while at least one RTSP client is actively streaming
+#   off     = always off
+STATUS_LED=on
+
 # WM8974 microphone mixer settings (applied when audio.mode is "mic" or "two-way").
 # With I2S clocks working (BT_RST_L / GPIO 42 held low), ALC + 20 dB boost gives
 # clean room-level pickup. Set MIC_ALC=off to use manual Capture PGA Volume instead.
