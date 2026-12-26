@@ -1,6 +1,6 @@
 # Test the Dropcam Pro beta
 
-> **Experimental.** One tester has [installed this on a Dropcam Pro](https://github.com/hcampbell98/nest-cam-local/pull/11#issuecomment-8057284898) with working video and microphone. They also saw Wi-Fi drops, a green picture and unreliable RTSP. Only use a camera you can afford to lose.
+> **Experimental.** One tester has [installed this on a Dropcam Pro](https://github.com/hcampbell98/nest-cam-local/pull/11#issuecomment-8057284898) with working video and microphone. They also saw Wi-Fi drops and unreliable RTSP, and their camera stopped answering after an update. We don't know why yet. Only use a camera you can afford to lose.
 
 The Dropcam Pro (`hwver=3`) has the same AR0330 sensor, WM8974 audio codec and AR6233 Wi-Fi chip as the first-generation Nest Cam Indoor and Outdoor. Its settings partition and night vision wiring are different. The Dropcam HD (`hwver` 1 and 2) has a different sensor and isn't supported.
 
@@ -12,9 +12,15 @@ The Dropcam Pro (`hwver=3`) has the same AR0330 sensor, WM8974 audio codec and A
 4. Unplug the camera. Hold its boot button while connecting it to the computer, then release it after two seconds. On Dropcams the button is usually behind a pinhole in the back of the case. The LED stays dark.
 5. Follow the installer. **Run it once with Read-only dry-run selected** in Advanced Options. The page can't see the result, so wait two minutes and run `ping 10.9.9.1`. If there's no reply, the camera has rebooted. If it replies, [read the log](#if-the-camera-doesnt-reboot) before you continue.
    In 1.3.0-local-rc1 the camera may not reboot after a pass. If the log says `DRY-RUN PASSED`, unplug it and plug it back in.
-6. Reconnect in boot mode, clear the dry-run option and flash. Check the result the same way. A finished install says `Installed all files`. Then find the camera in your router's device list. The status light stays off once the camera is running this firmware. Leave **Allow unverified hardware revisions** clear. Start with audio set to **Off**.
+6. Reconnect in boot mode, clear the dry-run option and flash. Check the result the same way. A finished install says `Installed all files`. Then find the camera in your router's device list. The status light stays off once the camera is running this firmware. Leave **Allow unverified hardware revisions** clear. Start with audio set to **Off**. In 1.3.0-local-rc1, pick **180°** if the camera is upright. Later builds rotate the picture for the Pro, so pick **Normal**.
 
 The installer adds its files to empty flash blocks and leaves blocks that hold your existing files alone. The new files take effect when the last page is written, so an interruption before then leaves the original setup in place. It replaces an existing Dropcam-Rooter or Droprcam startup hook. It doesn't make a backup.
+
+## Update
+
+**Don't use Check for Updates on 1.3.0-local-rc1.** It wrongly offers v1.2.3-local, which doesn't support the Pro. The [latest release](https://github.com/hcampbell98/nest-cam-local/releases/latest) link leads to the same version. Only upload a bundle from 1.3.0 or later. Builds after rc1 refuse older bundles on the Pro.
+
+The camera's IP address can change when it restarts. If the update page stops responding, look for the new address in your router's device list.
 
 ## What to report
 
@@ -29,7 +35,7 @@ Comment on the pull request linked from the prerelease with:
 
 Remove Wi-Fi names, passwords and serial numbers from anything you post.
 
-If the picture is upside down, set `MIRROR_MODE=3` in `/mnt/dropcam/camera.conf`, or `0` if it's already `3`. Then unplug the camera and plug it back in. Changing `local_start.sh` has no effect.
+If the picture is upside down, set `MIRROR_MODE=3` in `/mnt/dropcam/camera.conf`, or `0` if it's already `3`. On the tester's Pro, `3` was upright. Then unplug the camera and plug it back in. Changing `local_start.sh` has no effect.
 
 If the colors are wrong, set `EXTRA_RTSP_ARGS="-y 1"` in `/mnt/dropcam/camera.conf` and run `killall nest_rtsp`. Try `-y 0` and `-y 3` as well, and report which one looks right.
 

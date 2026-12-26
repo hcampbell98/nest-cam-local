@@ -90,7 +90,7 @@ Set `MIRROR_MODE` in `/mnt/dropcam/camera.conf`. The installer writes your chose
 - `MIRROR_MODE=0`: normal (upright)
 - `MIRROR_MODE=1`: horizontal flip
 - `MIRROR_MODE=2`: vertical flip
-- `MIRROR_MODE=3`: 180-degree rotation
+- `MIRROR_MODE=3`: 180-degree rotation (upright on the Dropcam Pro)
 
 Then restart `nest_rtsp` (`killall nest_rtsp`).
 

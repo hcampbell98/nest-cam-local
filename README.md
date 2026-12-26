@@ -63,7 +63,7 @@ See the [recorder setup guide](docs/NVR_SETUP.md) for UniFi Protect, Frigate, Ho
 
 ## Update an installed camera
 
-1. Download `nest-cam-local-update-*.tar.gz` from the [latest release](https://github.com/hcampbell98/nest-cam-local/releases/latest). Leave it compressed.
+1. Download `nest-cam-local-update-*.tar.gz` from the [latest release](https://github.com/hcampbell98/nest-cam-local/releases/latest). Leave it compressed. For a Dropcam Pro, use a [1.3.0 or later bundle](docs/DROPCAM_PRO.md#update) instead.
 2. Open `http://CAMERA_IP/update` on your local network and use the ONVIF / RTSP credentials.
 3. Select the archive and click **Upload & Install**. Keep the camera powered until services restart, then check the snapshot again.
 
