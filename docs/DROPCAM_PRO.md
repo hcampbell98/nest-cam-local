@@ -1,24 +1,23 @@
 # Test the Dropcam Pro beta
 
-> **Experimental.** One tester has [installed this on a Dropcam Pro](https://github.com/hcampbell98/nest-cam-local/pull/11#issuecomment-8057284898) with working video and microphone. They also saw Wi-Fi drops and unreliable RTSP, and their camera stopped answering after an update. We don't know why yet. Only use a camera you can afford to lose.
+> **Experimental.** One tester has [installed this on a never-rooted Dropcam Pro](https://github.com/hcampbell98/nest-cam-local/pull/11#issuecomment-8104241695) with working Wi-Fi, RTSP, microphone, and web updates. Speaker output and night vision haven't been tested on a Pro yet. Only use a camera you can afford to lose.
 
 The Dropcam Pro (`hwver=3`) has the same AR0330 sensor, WM8974 audio codec and AR6233 Wi-Fi chip as the first-generation Nest Cam Indoor and Outdoor. Its settings partition and night vision wiring are different. The Dropcam HD (`hwver` 1 and 2) has a different sensor and isn't supported.
 
 ## Install
 
-1. Download `nest-cam-local-web-flasher-1.3.0-local-rc1.zip` from the [prerelease](https://github.com/hcampbell98/nest-cam-local/releases/tag/v1.3.0-local-rc1) and unzip it. The hosted installer doesn't support the Pro yet.
+1. Download `nest-cam-local-web-flasher-1.3.0-local-rc2.zip` from the [prerelease](https://github.com/hcampbell98/nest-cam-local/releases/tag/v1.3.0-local-rc2) and unzip it. The hosted installer doesn't support the Pro yet.
 2. In that folder, run `python3 -m http.server 8000 --bind 127.0.0.1` (`py -m http.server 8000 --bind 127.0.0.1` on Windows).
 3. Open `http://localhost:8000` in desktop Chrome, Edge or Brave.
 4. Unplug the camera. Hold its boot button while connecting it to the computer, then release it after two seconds. On Dropcams the button is usually behind a pinhole in the back of the case. The LED stays dark.
 5. Follow the installer. **Run it once with Read-only dry-run selected** in Advanced Options. The page can't see the result, so wait two minutes and run `ping 10.9.9.1`. If there's no reply, the camera has rebooted. If it replies, [read the log](#if-the-camera-doesnt-reboot) before you continue.
-   In 1.3.0-local-rc1 the camera may not reboot after a pass. If the log says `DRY-RUN PASSED`, unplug it and plug it back in.
-6. Reconnect in boot mode, clear the dry-run option and flash. Check the result the same way. A finished install says `Installed all files`. Then find the camera in your router's device list. The status light stays off once the camera is running this firmware. Leave **Allow unverified hardware revisions** clear. Start with audio set to **Off**. In 1.3.0-local-rc1, pick **180°** if the camera is upright. Later builds rotate the picture for the Pro, so pick **Normal**.
+6. Reconnect in boot mode, clear the dry-run option and flash. Check the result the same way. A finished install says `Installed all files`. Then find the camera in your router's device list. The status light stays off once the camera is running this firmware. Leave **Allow unverified hardware revisions** clear. Start with audio set to **Off**. Pick **Normal** if the camera is upright (the installer rotates the picture for the Pro).
 
 The installer adds its files to empty flash blocks and leaves blocks that hold your existing files alone. The new files take effect when the last page is written, so an interruption before then leaves the original setup in place. It replaces an existing Dropcam-Rooter or Droprcam startup hook. It doesn't make a backup.
 
 ## Update
 
-**Don't use Check for Updates on 1.3.0-local-rc1.** It wrongly offers v1.2.3-local, which doesn't support the Pro. The [latest release](https://github.com/hcampbell98/nest-cam-local/releases/latest) link leads to the same version. Only upload a bundle from 1.3.0 or later. Builds after rc1 refuse older bundles on the Pro.
+**If you're upgrading from 1.3.0-local-rc1, don't use Check for Updates.** rc1 wrongly offers v1.2.3-local, which doesn't support the Pro. Download `nest-cam-local-update-1.3.0-local-rc2.tar.gz` directly from the [prerelease](https://github.com/hcampbell98/nest-cam-local/releases/tag/v1.3.0-local-rc2) and upload it at `http://CAMERA_IP/update`. From rc2 onward, Check for Updates handles release candidates properly and the Pro refuses bundles older than 1.3.0.
 
 The camera's IP address can change when it restarts. If the update page stops responding, look for the new address in your router's device list.
 
