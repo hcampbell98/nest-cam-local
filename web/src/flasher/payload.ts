@@ -5,6 +5,7 @@ import { UBIATT2048_BIN } from './ubiatt2048';
 
 export type MirrorMode = 0 | 1 | 2 | 3;
 export type AudioMode = 'off' | 'mic' | 'speaker' | 'two-way';
+export type StatusLedMode = 'on' | 'viewing' | 'off';
 
 export interface CameraConfig {
   wifiSsid: string;
@@ -14,6 +15,7 @@ export interface CameraConfig {
   rootPassword: string;
   mirrorMode: MirrorMode;
   audioMode: AudioMode;
+  statusLed?: StatusLedMode;
   maxBitrateKbps: number;
   minBitrateKbps: number;
   allowUnknownHwver: boolean;
@@ -68,11 +70,14 @@ export function buildCameraConf(config: CameraConfig): string {
   const maxBps = Math.max(600, Math.min(4000, Math.trunc(config.maxBitrateKbps))) * 1000;
   const minBps = Math.max(300, Math.min(maxBps / 1000, Math.trunc(config.minBitrateKbps))) * 1000;
   const mirror = config.mirrorMode;
+  const statusLed: StatusLedMode =
+    config.statusLed === 'off' || config.statusLed === 'viewing' ? config.statusLed : 'on';
   return [
     '# Gen 1 Nest Cam Indoor and Outdoor runtime settings (preserved across firmware updates).',
     `MIRROR_MODE=${mirror}`,
     `MAX_BITRATE=${maxBps}`,
     `MIN_BITRATE=${minBps}`,
+    `STATUS_LED=${statusLed}`,
     'EXTRA_RTSP_ARGS=""',
     '',
   ].join('\n');
@@ -86,16 +91,24 @@ export function buildLocalStartSh(config?: CameraConfig): string {
     ? Math.max(300, Math.min(maxBps / 1000, Math.trunc(config.minBitrateKbps))) * 1000
     : 600000;
   const mirror = config ? config.mirrorMode : 3;
+  const statusLed: StatusLedMode =
+    config?.statusLed === 'off' || config?.statusLed === 'viewing' ? config.statusLed : 'on';
   return [
     '#!/bin/sh',
     'export PATH=/sbin:/usr/sbin:/usr/local/bin:/usr/bin:/bin',
     '',
-    '# Turn off the RGB status LED after boot.',
-    'for led in /sys/class/leds/lp5521:channel*; do',
-    '  [ -d "$led" ] || continue',
-    "  printf '0\\n' >\"$led/brightness\"",
-    "  printf '0\\n' >\"$led/led_current\"",
-    'done',
+    '# If the user disabled the status LED, turn off the LP5521 right away on boot.',
+    `STATUS_LED=${statusLed}`,
+    'if [ -f /mnt/dropcam/camera.conf ]; then',
+    '  . /mnt/dropcam/camera.conf',
+    'fi',
+    'if [ "$STATUS_LED" = "off" ] || [ "$STATUS_LED" = "viewing" ]; then',
+    '  for led in /sys/class/leds/lp5521:channel*; do',
+    '    [ -d "$led" ] || continue',
+    "    printf '0\\n' >\"$led/brightness\"",
+    "    [ \"$STATUS_LED\" = \"off\" ] && printf '0\\n' >\"$led/led_current\"",
+    '  done',
+    'fi',
     '',
     '# Hold the AR6233 Bluetooth core in reset (BT_RST_L, GPIO 42) so it releases the shared WM8974 I2S clocks.',
     'if [ -d /sys/class/gpio ]; then',
@@ -137,6 +150,7 @@ export function buildLocalStartSh(config?: CameraConfig): string {
     `  MIRROR_MODE=${mirror}`,
     `  MAX_BITRATE=${maxBps}`,
     `  MIN_BITRATE=${minBps}`,
+    `  STATUS_LED=${statusLed}`,
     '  MIC_ALC=on',
     '  MIC_BOOST=on',
     '  MIC_GAIN=32',
@@ -157,7 +171,7 @@ export function buildLocalStartSh(config?: CameraConfig): string {
     "      [ -n \"$SPEAKER_VOL\" ] && amixer -q sset 'Speaker' \"$SPEAKER_VOL\" 2>/dev/null || true",
     '    fi',
     '  fi',
-    '  /mnt/dropcam/nest_rtsp -w 1920 -h 1080 -b "$MAX_BITRATE" --min-bitrate "$MIN_BITRATE" -p 554 -m "$MIRROR_MODE" $EXTRA_RTSP_ARGS "$@" >/dev/null 2>&1',
+    '  /mnt/dropcam/nest_rtsp -w 1920 -h 1080 -b "$MAX_BITRATE" --min-bitrate "$MIN_BITRATE" -p 554 -m "$MIRROR_MODE" --status-led "$STATUS_LED" $EXTRA_RTSP_ARGS "$@" >/dev/null 2>&1',
     '  sleep 2',
     'done',
     '',

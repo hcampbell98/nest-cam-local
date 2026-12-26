@@ -4,7 +4,7 @@ CFLAGS := -std=gnu99 -march=armv6 -mfloat-abi=soft -D_TIME_BITS=32 -D_FILE_OFFSE
 
 all: nest_rtsp
 
-nest_rtsp.o: nest_rtsp.c nest_audio.h nest_motion.h nv12_jpeg.h
+nest_rtsp.o: nest_rtsp.c nest_audio.h nest_motion.h nv12_jpeg.h status_led.h
 	$(CC) $(CFLAGS) -c nest_rtsp.c -o nest_rtsp.o
 
 nest_audio.o: nest_audio.c nest_audio.h

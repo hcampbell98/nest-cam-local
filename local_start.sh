@@ -1,12 +1,18 @@
 #!/bin/sh
 export PATH=/sbin:/usr/sbin:/usr/local/bin:/usr/bin:/bin
 
-# Turn off the RGB status LED after boot.
-for led in /sys/class/leds/lp5521:channel*; do
-  [ -d "$led" ] || continue
-  printf '0\n' >"$led/brightness"
-  printf '0\n' >"$led/led_current"
-done
+# If the user disabled the status LED, turn off the LP5521 right away on boot.
+STATUS_LED=on
+if [ -f /mnt/dropcam/camera.conf ]; then
+  . /mnt/dropcam/camera.conf
+fi
+if [ "$STATUS_LED" = "off" ] || [ "$STATUS_LED" = "viewing" ]; then
+  for led in /sys/class/leds/lp5521:channel*; do
+    [ -d "$led" ] || continue
+    printf '0\n' >"$led/brightness"
+    [ "$STATUS_LED" = "off" ] && printf '0\n' >"$led/led_current"
+  done
+fi
 
 # Hold the AR6233 Bluetooth core in reset (BT_RST_L, GPIO 42).
 # Without stock connect configuring it, Bluetooth holds the shared WM8974 I2S
@@ -52,6 +58,7 @@ while true; do
   MIRROR_MODE=3
   MAX_BITRATE=2200000
   MIN_BITRATE=600000
+  STATUS_LED=on
   MIC_ALC=on
   MIC_BOOST=on
   MIC_GAIN=32
@@ -74,6 +81,6 @@ while true; do
     fi
   fi
   # ABR scales MIN_BITRATE..MAX_BITRATE with Wi-Fi headroom.
-  /mnt/dropcam/nest_rtsp -w 1920 -h 1080 -b "$MAX_BITRATE" --min-bitrate "$MIN_BITRATE" -p 554 -m "$MIRROR_MODE" $EXTRA_RTSP_ARGS "$@" >/dev/null 2>&1
+  /mnt/dropcam/nest_rtsp -w 1920 -h 1080 -b "$MAX_BITRATE" --min-bitrate "$MIN_BITRATE" -p 554 -m "$MIRROR_MODE" --status-led "$STATUS_LED" $EXTRA_RTSP_ARGS "$@" >/dev/null 2>&1
   sleep 2
 done
