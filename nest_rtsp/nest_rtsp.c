@@ -2498,7 +2498,6 @@ int main(int argc, char **argv) {
     bool slow_shutter = true;
     int audio_requested = 0;
     nv_mode_t nv_mode = NV_MODE_AUTO;
-    bool pro_night_vision = false;
     status_led_mode_t led_mode = STATUS_LED_ON;
     const char *auth_conf = "/mnt/dropcam/onvif.conf";
 
@@ -2521,7 +2520,7 @@ int main(int argc, char **argv) {
             int s = atoi(argv[++i]);
             g_snap_interval_ms = s > 0 ? (uint32_t)s * 1000 : 0;
         }
-        else if (strcmp(argv[i], "--pro-night-vision") == 0) pro_night_vision = true;
+        else if (strcmp(argv[i], "--pro-night-vision") == 0) { /* enabled by default on Pro */ }
         else if (strcmp(argv[i], "--nv") == 0 && i + 1 < argc) {
             const char *m = argv[++i];
             if (strcmp(m, "on") == 0) nv_mode = NV_MODE_ON;
@@ -2631,10 +2630,7 @@ int main(int argc, char **argv) {
     nv_state_t nv;
     bool is_pro = read_hwver() == 3;
     if (is_pro) g_nv_board = &NV_BOARD_PRO;
-    nv_init(&nv, nv_mode, is_pro && !pro_night_vision);
-    if (nv.locked) {
-        fprintf(stderr, "[nv] Dropcam Pro: night vision disabled (enable with --pro-night-vision)\n");
-    }
+    nv_init(&nv, nv_mode, false);
     nv.aaa_stats_ready = isp_init_aaa_stats(fd);
     if (nv.mode == NV_MODE_ON) {
         nv_apply_state(fd, &nv, &ae, true, "startup on");

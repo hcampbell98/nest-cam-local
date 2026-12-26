@@ -1,6 +1,6 @@
 # Test the Dropcam Pro beta
 
-> **Experimental.** One tester has [installed this on a never-rooted Dropcam Pro](https://github.com/hcampbell98/nest-cam-local/pull/11#issuecomment-8104241695) with working Wi-Fi, RTSP, microphone, and web updates. Speaker output and night vision haven't been tested on a Pro yet. Only use a camera you can afford to lose.
+> **Verified on hardware.** Dry run, WebUSB install, Wi-Fi, stable RTSP, microphone, two-way speaker, night vision, status light (`on` and `viewing`), and web updates have all been [verified on a never-rooted Dropcam Pro](https://github.com/hcampbell98/nest-cam-local/pull/11#issuecomment-8106330307).
 
 The Dropcam Pro (`hwver=3`) has the same AR0330 sensor, WM8974 audio codec and AR6233 Wi-Fi chip as the first-generation Nest Cam Indoor and Outdoor. Its settings partition and night vision wiring are different. The Dropcam HD (`hwver` 1 and 2) has a different sensor and isn't supported.
 
@@ -38,17 +38,9 @@ If the picture is upside down, set `MIRROR_MODE=3` in `/mnt/dropcam/camera.conf`
 
 If the colors are wrong, set `EXTRA_RTSP_ARGS="-y 1"` in `/mnt/dropcam/camera.conf` and run `killall nest_rtsp`. Try `-y 0` and `-y 3` as well, and report which one looks right.
 
-## Night vision is off by default
+## Night vision
 
-The Pro switches its infrared filter with different pins from the Nest cameras. The pins and pulse come from [Droprcam](https://github.com/weegeeday/Droprcam/pull/1), and we haven't confirmed the polarity. The wrong polarity could leave the filter coil powered.
-
-Test everything else first. To try it, stay with the camera and set this in `/mnt/dropcam/camera.conf`, then run `killall nest_rtsp`:
-
-```sh
-EXTRA_RTSP_ARGS="--pro-night-vision --nv off"
-```
-
-Run `echo on > /tmp/night_vision`, then `echo off > /tmp/night_vision`. You should hear one short click each time. If the filter doesn't move, the picture stays pink, or the camera gets unusually warm, unplug it, remove the option and report what happened.
+Night vision is enabled by default (`--nv auto`) on the Dropcam Pro using GPIO 88/89 for the IR cut filter and GPIO 16 + PWM for the IR LEDs. You can switch it manually over SSH with `echo on > /tmp/night_vision`, `echo off > /tmp/night_vision`, or `echo auto > /tmp/night_vision`, or disable it in `/mnt/dropcam/camera.conf` with `EXTRA_RTSP_ARGS="--nv off"`.
 
 ## If the camera doesn't reboot
 
