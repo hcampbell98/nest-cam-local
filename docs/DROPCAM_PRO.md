@@ -6,7 +6,7 @@ The Dropcam Pro (`hwver=3`) has the same AR0330 sensor, WM8974 audio codec and A
 
 ## Install
 
-1. Download `nest-cam-local-web-flasher-1.3.0-local-rc3.zip` from the [prerelease](https://github.com/hcampbell98/nest-cam-local/releases/tag/v1.3.0-local-rc3) and unzip it. The hosted installer doesn't support the Pro yet.
+1. Download `nest-cam-local-web-flasher-1.3.0-local-rc4.zip` from the [prerelease](https://github.com/hcampbell98/nest-cam-local/releases/tag/v1.3.0-local-rc4) and unzip it. The hosted installer doesn't support the Pro yet.
 2. In that folder, run `python3 -m http.server 8000 --bind 127.0.0.1` (`py -m http.server 8000 --bind 127.0.0.1` on Windows).
 3. Open `http://localhost:8000` in desktop Chrome, Edge or Brave.
 4. Unplug the camera. Hold its boot button while connecting it to the computer, then release it after two seconds. On Dropcams the button is usually behind a pinhole in the back of the case. The LED stays dark.
@@ -17,7 +17,7 @@ The installer adds its files to empty flash blocks and leaves blocks that hold y
 
 ## Update
 
-**If you're upgrading from 1.3.0-local-rc1, don't use Check for Updates.** rc1 wrongly offers older 1.2.x releases, which don't support the Pro. Download `nest-cam-local-update-1.3.0-local-rc3.tar.gz` directly from the [prerelease](https://github.com/hcampbell98/nest-cam-local/releases/tag/v1.3.0-local-rc3) and upload it at `http://CAMERA_IP/update`. From rc2 onward, Check for Updates handles release candidates properly and the Pro refuses bundles older than 1.3.0.
+**If you're upgrading from 1.3.0-local-rc1, don't use Check for Updates.** rc1 wrongly offers older 1.2.x releases, which don't support the Pro. Download `nest-cam-local-update-1.3.0-local-rc4.tar.gz` directly from the [prerelease](https://github.com/hcampbell98/nest-cam-local/releases/tag/v1.3.0-local-rc4) and upload it at `http://CAMERA_IP/update`. From rc2 onward, Check for Updates handles release candidates properly and the Pro refuses bundles older than 1.3.0.
 
 The camera's IP address can change when it restarts. If the update page stops responding, look for the new address in your router's device list.
 

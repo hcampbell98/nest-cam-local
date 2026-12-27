@@ -302,12 +302,34 @@ restart_camera() {
 }
 
 # The Pro's sensor is mounted the other way up, so rotate the chosen orientation by 180 degrees.
+# Uses pure POSIX shell + mv + sha256sum for the minimal RAM recovery initrd.
 rotate_pro_orientation() {
-  MODE="$(sed -n 's/^MIRROR_MODE=\\([0-3]\\)$/\\1/p' "$PAYLOAD/camera.conf")"
-  [ -n "$MODE" ] || fail "Missing MIRROR_MODE in camera.conf."
-  sed -i "s/^MIRROR_MODE=.*/MIRROR_MODE=$((3 - MODE))/" "$PAYLOAD/camera.conf" || fail "Could not set the orientation."
+  MODE=""
+  while IFS='=' read -r k v; do
+    [ "$k" = "MIRROR_MODE" ] && MODE="$v"
+  done < "$PAYLOAD/camera.conf"
+  case "$MODE" in
+    0|1|2|3) ;;
+    *) fail "Missing MIRROR_MODE in camera.conf." ;;
+  esac
+  NEW_MODE=$((3 - MODE))
+  {
+    while IFS= read -r line; do
+      case "$line" in
+        MIRROR_MODE=*) printf 'MIRROR_MODE=%s\\n' "$NEW_MODE" ;;
+        *) printf '%s\\n' "$line" ;;
+      esac
+    done < "$PAYLOAD/camera.conf"
+  } > "$PAYLOAD/camera.conf.tmp" && mv "$PAYLOAD/camera.conf.tmp" "$PAYLOAD/camera.conf" || fail "Could not set the orientation."
   SUM="$(cd "$PAYLOAD" && sha256sum camera.conf)"
-  sed -i "s/^.*  camera\\.conf$/$SUM/" "$PAYLOAD/SHA256SUMS" || fail "Could not update SHA256SUMS."
+  {
+    while IFS= read -r line; do
+      case "$line" in
+        *"  camera.conf") printf '%s\\n' "$SUM" ;;
+        *) printf '%s\\n' "$line" ;;
+      esac
+    done < "$PAYLOAD/SHA256SUMS"
+  } > "$PAYLOAD/SHA256SUMS.tmp" && mv "$PAYLOAD/SHA256SUMS.tmp" "$PAYLOAD/SHA256SUMS" || fail "Could not update SHA256SUMS."
 }
 
 log "Starting autonomous installer${dryRun ? ' (DRY-RUN READ-ONLY MODE)' : ''}..."

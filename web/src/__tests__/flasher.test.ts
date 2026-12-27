@@ -234,8 +234,9 @@ describe('payload and UBIFS autoreflash script generation', () => {
     expect(sh.match(/sync\n(?:\n|.*log .*\n)*? *restart_camera$/gm)).toHaveLength(2);
   });
 
-  it('rotates only the Dropcam Pro orientation and keeps the manifest valid', () => {
+  it('rotates only the Dropcam Pro orientation without sed and keeps the manifest valid', () => {
     const sh = buildAutoreflashScript(false);
+    expect(sh).not.toMatch(/\bsed\b/);
     const func = sh.match(/^rotate_pro_orientation\(\) \{\n[\s\S]*?^\}$/m)![0];
     const dir = mkdtempSync(join(tmpdir(), 'pro-orientation-'));
     try {
@@ -243,7 +244,7 @@ describe('payload and UBIFS autoreflash script generation', () => {
         writeFileSync(join(dir, 'camera.conf'), buildCameraConf({ ...sampleCfg, mirrorMode }));
         writeFileSync(join(dir, 'VERSION'), '1\n');
         execFileSync('sh', ['-c', 'sha256sum VERSION camera.conf > SHA256SUMS'], { cwd: dir });
-        execFileSync('sh', ['-c', `fail() { exit 1; }\n${func}\nrotate_pro_orientation && cd "$PAYLOAD" && sha256sum -c SHA256SUMS`], {
+        execFileSync('sh', ['-c', `sed() { return 127; }\nfail() { exit 1; }\n${func}\nrotate_pro_orientation && cd "$PAYLOAD" && sha256sum -c SHA256SUMS`], {
           env: { ...process.env, PAYLOAD: dir },
         });
         const want = buildCameraConf({ ...sampleCfg, mirrorMode: (3 - mirrorMode) as MirrorMode });
