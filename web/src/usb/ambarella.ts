@@ -484,7 +484,7 @@ export class AmbarellaLoader {
     await this.initDdr(opts.skipDelays ?? false);
 
     let useFast =
-      opts.useFastBulk !== false && Boolean(this.transport.bulkOut && this.transport.bulkIn);
+      opts.useFastBulk === true && Boolean(this.transport.bulkOut && this.transport.bulkIn);
     if (useFast && this.transport.canUseFastBulk) {
       const check = this.transport.canUseFastBulk();
       if (!check.ok) {
@@ -501,24 +501,35 @@ export class AmbarellaLoader {
     log('DDR test passed.');
 
     if (useFast) {
+      const fastTimeoutMs = opts.fastPingTimeoutMs ?? 5000;
+      const fastRecoveryMsg =
+        'Unplug the camera, re-enter DFU mode, click Connect Camera, leave "Fast EP1 Bulk-OUT upload" unchecked under Advanced Options, and try again.';
       log(
         `Bootstrapping ARMv6 EP1 Bulk-OUT fast loader (${FAST_LOADER_STUB.byteLength} B -> 0x${FAST_LOADER_ADDR.toString(16)})...`,
       );
-      await this.loadBuffer(FAST_LOADER_ADDR, FAST_LOADER_STUB, 'fast_loader', {
-        pipelineDepth,
-      });
-      await this.exec(FAST_LOADER_ADDR);
+      await withTimeout(
+        this.loadBuffer(FAST_LOADER_ADDR, FAST_LOADER_STUB, 'fast_loader', {
+          pipelineDepth,
+        }),
+        Math.max(fastTimeoutMs, 10000),
+        `Fast EP1 Bulk-OUT stub upload timed out. ${fastRecoveryMsg}`,
+      );
+      log(`Fast loader uploaded; jumping to 0x${FAST_LOADER_ADDR.toString(16)}...`);
+      await withTimeout(
+        this.exec(FAST_LOADER_ADDR),
+        fastTimeoutMs,
+        `Fast EP1 Bulk-OUT loader jump timed out after ${fastTimeoutMs} ms. ${fastRecoveryMsg}`,
+      );
       if (!opts.skipDelays) {
         await sleep(50);
       }
       log(`Fast loader started at 0x${FAST_LOADER_ADDR.toString(16)}; waiting for EP1 PING reply...`);
-      const pingTimeoutMs = opts.fastPingTimeoutMs ?? 5000;
       const [id] = await withTimeout(
         this.fastCmd(FAST_CMD_PING, 0, 0),
-        pingTimeoutMs,
-        `Fast EP1 Bulk-OUT loader did not respond to PING within ${pingTimeoutMs} ms. Unplug the camera, re-enter DFU mode, disable "Fast EP1 Bulk-OUT upload" under Advanced Options, and try again.`,
+        fastTimeoutMs,
+        `Fast EP1 Bulk-OUT loader did not respond to PING within ${fastTimeoutMs} ms. ${fastRecoveryMsg}`,
       );
-      log(`Fast EP1 Bulk-OUT loader online (id=0x${id.toString(16)}). Streaming images with hardware CRC32...`);
+      log(`Fast EP1 Bulk-OUT loader online (id=0x${id.toString(16)}). Streaming images with CRC32 verification...`);
 
       const bldCrc = await this.fastLoadBuffer(A5S_BLD_ADDR, opts.bld, 'v312-bld.bin', (s) =>
         report('Uploading bootloader (v312-bld.bin)', s),

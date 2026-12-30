@@ -83,7 +83,7 @@ const state: AppState = {
     allowUnknownHwver: false,
     dryRun: false,
   },
-  useFastBulk: true,
+  useFastBulk: false,
   flashing: false,
   finalizing: false,
   finalizeRemainingSec: 0,
@@ -560,7 +560,7 @@ function renderStep2(): string {
           }
         </div>
 
-        <details ${c.dryRun || !state.useFastBulk || c.allowUnknownHwver ? 'open' : ''}>
+        <details ${c.dryRun || state.useFastBulk || c.allowUnknownHwver ? 'open' : ''}>
           <summary>Advanced Options</summary>
           <div style="display:grid;gap:0.55rem;margin-top:0.65rem">
             <label class="check-label">
@@ -569,7 +569,7 @@ function renderStep2(): string {
             </label>
             <label class="check-label">
               <input type="checkbox" id="use-fast-bulk" ${state.useFastBulk ? 'checked' : ''} />
-              <span>Fast EP1 Bulk-OUT upload (~10s with hardware CRC32)</span>
+              <span>Fast EP1 Bulk-OUT upload (experimental; ~10s, may stall on some hosts)</span>
             </label>
             <label class="check-label">
               <input type="checkbox" id="allow-unknown-hwver" ${c.allowUnknownHwver ? 'checked' : ''} />
@@ -598,7 +598,7 @@ function renderStep3(): string {
   return `
     <section class="card">
       <h2>3. Flashing Camera</h2>
-      <p class="subtitle">Keep USB connected until the on-camera install finishes (~40 seconds total).</p>
+      <p class="subtitle">Keep USB connected until the on-camera install finishes (usually 1 to 5 minutes).</p>
 
       <div class="progress-wrap">
         <div class="progress-head">
