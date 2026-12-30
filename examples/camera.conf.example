@@ -20,10 +20,10 @@ STATUS_LED=on
 
 # WM8974 microphone mixer settings (applied when audio.mode is "mic" or "two-way").
 # With I2S clocks working (BT_RST_L / GPIO 42 held low), ALC + 20 dB boost gives
-# clean room-level pickup. Set MIC_ALC=off to use manual Capture PGA Volume instead.
+# clean room-level pickup. Set MIC_ALC=off to adjust Capture PGA manually.
 MIC_ALC=on
 MIC_BOOST=on
-# Capture PGA Volume (used when MIC_ALC=off): 0..63 (0 = -12 dB, 16 = 0 dB, 32 = +12 dB, 63 = +35.25 dB)
+# Capture PGA (used when MIC_ALC=off): 0..63 (0 = -12 dB, 16 = 0 dB, 32 = +12 dB, 63 = +35.25 dB)
 MIC_GAIN=32
 
 # WM8974 speaker mixer settings (applied when audio.mode is "speaker" or "two-way").

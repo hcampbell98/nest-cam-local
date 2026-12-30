@@ -157,12 +157,14 @@ If you are running an older `local_start.sh`, add those lines to `/mnt/dropcam/c
 `local_start.sh` also configures sensible WM8974 mixer defaults (`MIC_ALC=on`, `MIC_BOOST=on`, `MIC_GAIN=32`, `SPEAKER_PCM=255`, `SPEAKER_VOL=57`). To tune gain live over SSH:
 
 ```sh
-amixer sset 'ALC Enable Switch' off
+amixer sset 'ALC Enable' off
 amixer sset 'Capture Boost(+20dB)' off
-amixer sset 'Capture PGA Volume' 32    # 0..63 (16 = 0 dB, 32 = +12 dB, 40 = +18 dB)
+amixer sset 'Capture PGA' 32           # 0..63 (16 = 0 dB, 32 = +12 dB, 40 = +18 dB)
 amixer sset 'PCM' 255                  # speaker digital level (stock boot is 215 / -20 dB)
 amixer sset 'Speaker' 57               # speaker analog level (stock boot is 37 / -20 dB)
 ```
+
+Check `/tmp/local_start.log` for mixer errors. The script retries each enabled control on every RTSP restart but logs only the first failure in a row for each control, up to 10 reports per `local_start.sh` run.
 
 Once you find a clean level, persist it in `/mnt/dropcam/camera.conf` so it survives reboots and firmware updates. If you want to disable periodic background JPEG snapshots (and take them only on demand via `SIGUSR1` / ONVIF `GetSnapshotUri`), add `EXTRA_RTSP_ARGS="--snapshot-interval 0"` to `camera.conf`.
 

@@ -194,6 +194,18 @@ describe('payload and UBIFS autoreflash script generation', () => {
     );
   });
 
+  it('keeps the WM8974 mixer and restart logic aligned with local_start.sh', () => {
+    const local = readFileSync(resolve(process.cwd(), '../local_start.sh'), 'utf8');
+    const generated = buildLocalStartSh();
+    const restartLoop = (script: string) => {
+      expect(script).toContain("set_mixer 'ALC Enable'");
+      expect(script).toContain("set_mixer 'Capture PGA'");
+      expect(script).toContain('mixer_reports_left=');
+      return script.slice(script.indexOf('mixer_reports_left=')).replace(/^ *#.*\n/gm, '');
+    };
+    expect(restartLoop(generated)).toBe(restartLoop(local));
+  });
+
   it('builds a safe UBIFS autoreflash script with VID-offset-2048 attach, ubidetach -d 0, and a hardware identity check', () => {
     const sh = buildAutoreflashScript(false, false);
     expect(sh).toContain('sha256sum -c SHA256SUMS');
