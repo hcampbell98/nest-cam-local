@@ -293,7 +293,7 @@ describe('payload and UBIFS autoreflash script generation', () => {
 });
 
 describe('Ambarella A5s WebUSB DFU loader', () => {
-  it('uploads and verifies images via the ARMv6 EP1 Bulk-OUT fast loader by default', async () => {
+  it('uploads and verifies images via the ARMv6 EP1 Bulk-OUT fast loader when enabled', async () => {
     const mock = new MockUsbTransport();
     await mock.open();
     const loader = new AmbarellaLoader(mock);
@@ -421,6 +421,52 @@ describe('Ambarella A5s WebUSB DFU loader', () => {
     expect(logs.some((l) => l.includes('falling back to legacy EP0 upload'))).toBe(true);
   });
 
+  it('defaults to legacy EP0 upload when useFastBulk is omitted', async () => {
+    const mock = new MockUsbTransport();
+    await mock.open();
+    const loader = new AmbarellaLoader(mock);
+
+    await loader.bootLinuxFlasher({
+      bld: new Uint8Array(0x2500),
+      hal: new Uint8Array(0x100),
+      zImage: new Uint8Array(0x400),
+      initrd: new Uint8Array(0x100),
+      pipelineDepth: 8,
+      skipDelays: true,
+    });
+
+    expect(mock.bulkWriteCount).toBe(0);
+    expect(mock.execCalls).toEqual([{ addr: A5S_BLD_ADDR }]);
+  });
+
+  it('times out with an actionable error if the fast EP1 loader stalls on EXEC', async () => {
+    const mock = new MockUsbTransport();
+    await mock.open();
+    const origControlOut = mock.controlOut.bind(mock);
+    mock.controlOut = (req, val, idx, data) => {
+      if (req === 0 && val === 0 && idx === 0 && data && data.byteLength === 12) {
+        const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+        if (view.getUint32(0, true) === 0x00010000) {
+          return new Promise<void>(() => {});
+        }
+      }
+      return origControlOut(req, val, idx, data);
+    };
+    const loader = new AmbarellaLoader(mock);
+
+    await expect(
+      loader.bootLinuxFlasher({
+        bld: new Uint8Array(0x2500),
+        hal: new Uint8Array(0x100),
+        zImage: new Uint8Array(0x400),
+        initrd: new Uint8Array(0x100),
+        useFastBulk: true,
+        fastPingTimeoutMs: 30,
+        skipDelays: true,
+      }),
+    ).rejects.toThrow(/Fast EP1 Bulk-OUT loader jump timed out.*leave "Fast EP1 Bulk-OUT upload" unchecked/i);
+  });
+
   it('times out with an actionable error if the fast EP1 loader stalls on PING', async () => {
     const mock = new MockUsbTransport();
     await mock.open();
@@ -437,6 +483,6 @@ describe('Ambarella A5s WebUSB DFU loader', () => {
         fastPingTimeoutMs: 30,
         skipDelays: true,
       }),
-    ).rejects.toThrow(/Fast EP1 Bulk-OUT loader did not respond to PING.*disable "Fast EP1 Bulk-OUT upload"/i);
+    ).rejects.toThrow(/Fast EP1 Bulk-OUT loader did not respond to PING.*leave "Fast EP1 Bulk-OUT upload" unchecked/i);
   });
 });
