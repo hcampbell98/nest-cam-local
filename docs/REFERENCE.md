@@ -18,6 +18,7 @@
 | `--no-auth` | off | Disable RTSP authentication (not recommended; also disables speaker) |
 | `--no-ae` | off | Disable software auto-exposure / AWB loop |
 | `--nv <auto\|on\|off>` | `auto` | Initial night vision mode |
+| `--status-led <on\|viewing\|off>` | `on` | Front status light behavior (`on`, `viewing`, or `off`) |
 | `--snapshot-interval <seconds>` | `5` | Set to `0` for on-demand snapshots only |
 | `--mic` | off | Enable 8 kHz G.711 u-law microphone track (`/stream1/track2`) |
 | `--speaker` | off | Enable ONVIF audio backchannel speaker track (`/stream1/track3`, requires auth) |

@@ -1337,26 +1337,29 @@ static void handle_update_page(int fd) {
         "try{const r=await fetchStatus(s,4000);if(r.status===200&&r.json.ok){showApp(s,r.json);return;}"
         "if(r.status===401||r.status===403){try{localStorage.removeItem(SK);}catch(_){}}}catch(_){}"
         "lm.textContent='';lb.disabled=false;})();"
-        "const norm=s=>s.replace(/^v/i,'').replace(/-local$/i,'');"
-        "const cmp=(a,b)=>{const pa=norm(a).split('.').map(Number),pb=norm(b).split('.').map(Number);"
-        "if(pa.some(isNaN)||pb.some(isNaN))return norm(a)===norm(b)?0:1;"
-        "for(let i=0;i<Math.max(pa.length,pb.length);i++){const d=(pa[i]||0)-(pb[i]||0);if(d)return d;}return 0;};"
+        /* "1.3.0-local-rc1" sorts after 1.2.3-local and before 1.3.0-local */
+        "const ver=s=>{const q=/^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-local)?(?:-rc(\\d+))?$/i.exec(s.trim());"
+        "return q&&[+q[1],+q[2],+q[3],q[4]===undefined?Infinity:+q[4]];};"
+        "const cmp=(a,b)=>{const x=ver(a),y=ver(b);if(!x||!y)return NaN;"
+        "for(let i=0;i<4;i++)if(x[i]!==y[i])return x[i]>y[i]?1:-1;return 0;};"
         "c.onclick=async()=>{c.disabled=true;k.className='msg';k.textContent='Checking GitHub Releases...';"
         "try{const res=await fetch('https://api.github.com/repos/hcampbell98/nest-cam-local/releases/latest');"
         "if(res.status===404){k.textContent='No published releases found on GitHub yet.';return;}"
         "if(!res.ok)throw new Error('HTTP '+res.status);"
         "const rel=await res.json(),tag=rel.tag_name||rel.name||'unknown';"
         "const asset=(rel.assets||[]).find(a=>/^nest-cam-local-update-.*\\.tar\\.gz$/i.test(a.name));"
-        "const up=cmp(tag,v.textContent.trim())>0;k.textContent='';"
+        "const cur=v.textContent.trim(),d=cmp(tag,cur),up=d>0;k.textContent='';"
         "const sp=document.createElement('span');sp.className=up?'ok':'';"
-        "sp.textContent=up?('Update available: '+tag+' '):('Up to date ('+tag+') ');k.appendChild(sp);"
-        "if(asset){const a=document.createElement('a');a.href=asset.browser_download_url;a.textContent='Download '+asset.name;a.rel='noopener';k.appendChild(a);k.appendChild(document.createTextNode(' · '));}"
+        "sp.textContent=up?('Update available: '+tag+' '):d===0?('Up to date ('+tag+') '):"
+        "d<0?('You have '+cur+', which is newer than the latest release ('+tag+'). '):"
+        "('Could not compare '+cur+' with the latest release ('+tag+'). ');k.appendChild(sp);"
+        "if(up&&asset){const a=document.createElement('a');a.href=asset.browser_download_url;a.textContent='Download '+asset.name;a.rel='noopener';k.appendChild(a);k.appendChild(document.createTextNode(' · '));}"
         "if(rel.html_url){const a=document.createElement('a');a.href=rel.html_url;a.target='_blank';a.rel='noopener';a.textContent='Release notes';k.appendChild(a);}"
         "}catch(e){k.className='msg err';k.textContent='Check failed: '+e.message;}finally{c.disabled=false;}};"
         "const pollBack=(prevId,act,ver)=>{const t0=Date.now(),label=act==='reboot'?'reboot':'restart';"
         "let wentDown=false;"
         "const tick=async()=>{const sec=Math.round((Date.now()-t0)/1000);"
-        "if(sec>90){b.disabled=false;c.disabled=false;m.className='msg warn';m.textContent='Timed out waiting for camera after 90s. Refresh once it is back online.';return;}"
+        "if(sec>90){b.disabled=false;c.disabled=false;m.className='msg warn';m.textContent='No reply from the camera after 90s. Its IP address may have changed, so check your router.';return;}"
         "m.className='msg warn';m.textContent=(wentDown?'Camera is coming back up...':'Waiting for camera to '+label+'...')+' ('+sec+'s)';"
         "try{const r=await fetchStatus(auth,2500);"
         "if(r.status===200&&r.json.ok&&r.json.boot_id&&r.json.boot_id!==prevId){"
@@ -1419,6 +1422,25 @@ static bool copy_file_mode(const char *src, const char *dst, mode_t mode) {
     close(out_fd);
     close(in_fd);
     return ok;
+}
+
+/* The Dropcam Pro (hwver 3) needs 1.3.0 or later, including its prereleases. */
+static bool bundle_supports_camera(void) {
+    char line[64] = "";
+    int hwver = 0, major = 0, minor = 0;
+    FILE *f = fopen("/mnt/dropcam/hwver", "r");
+    if (f) {
+        if (fscanf(f, "%d", &hwver) != 1) hwver = 0;
+        fclose(f);
+    }
+    if (hwver != 3) return true;
+
+    f = fopen(UPDATE_TMP_STAGE "/VERSION", "r");
+    if (!f) return false;
+    if (!fgets(line, sizeof(line), f)) line[0] = '\0';
+    fclose(f);
+    if (sscanf(line, "%d.%d", &major, &minor) != 2) return false;
+    return major > 1 || (major == 1 && minor >= 3);
 }
 
 static void cleanup_update_files(void) {
@@ -1565,6 +1587,13 @@ static void handle_update_upload(int fd, const char *headers,
         cleanup_update_files();
         send_http_response(fd, 400, "Bad Request", "application/json",
             "{\"ok\":false,\"error\":\"Bundle contains no recognized firmware files\"}");
+        return;
+    }
+
+    if (!bundle_supports_camera()) {
+        cleanup_update_files();
+        send_http_response(fd, 400, "Bad Request", "application/json",
+            "{\"ok\":false,\"error\":\"This bundle does not support the Dropcam Pro. Use 1.3.0 or later. Nothing was changed\"}");
         return;
     }
 

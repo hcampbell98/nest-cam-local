@@ -9,6 +9,7 @@ import {
   extractBootstrapFromHd2,
   HAL_PATCH_V312,
   HD2_FIRMWARE_SIZE,
+  sha256Hex,
   V312_BLD_SHA256,
   V312_HAL_SHA256,
 } from '../fw/bootstrap';
@@ -26,6 +27,7 @@ import {
   AmbarellaLoader,
   HERO2_ALT_DDR_INIT_SEQ,
 } from '../usb/ambarella';
+import { JFFS2PUT_BIN, JFFS2PUT_SHA256 } from '../flasher/jffs2put';
 import { MockUsbTransport } from '../usb/transport';
 import {
   buildAutoreflashScript,
@@ -216,8 +218,8 @@ describe('payload and UBIFS autoreflash script generation', () => {
     expect(sh).not.toContain('flash_eraseall');
   });
 
-  it.each([false, true])('limits default installs to Indoor and Outdoor (dryRun=%s)', (dryRun) => {
-    const guard = 'if [ "$HWVER" != "4" ] && [ "$HWVER" != "5" ]; then';
+  it.each([false, true])('limits default installs to Dropcam Pro, Indoor and Outdoor (dryRun=%s)', (dryRun) => {
+    const guard = 'if [ "$HWVER" != "3" ] && [ "$HWVER" != "4" ] && [ "$HWVER" != "5" ]; then';
     const script = buildAutoreflashScript(false, dryRun);
     expect(script).toContain(guard);
     expect(script.indexOf(guard)).toBeLessThan(script.indexOf('# 5.'));
@@ -227,26 +229,28 @@ describe('payload and UBIFS autoreflash script generation', () => {
     expect(override).toContain('hwver check bypassed');
   });
 
-  it('builds a read-only dry-run script that writes zero bytes to flash', () => {
-    const sh = buildAutoreflashScript(false, true);
-    expect(sh).toContain('mount -t ubifs -o ro ubi0:adc');
-    expect(sh).toContain('DRY-RUN PASSED');
-    expect(sh).not.toContain('mv -f');
-    expect(sh).not.toContain('.webflash.');
+  it.each([false, true])('only takes the JFFS2 path for hwver 3 volumes without a UBI header (dryRun=%s)', (dryRun) => {
+    for (const override of [false, true]) {
+      const sh = buildAutoreflashScript(override, dryRun);
+      expect(sh).toContain('!= "UBI#" ]; then');
+      expect(sh.indexOf('jffs2put check /dev/mtd9 3')).toBeLessThan(sh.indexOf('/usr/sbin/ubiatt2048'));
+      expect(sh.includes('jffs2put install')).toBe(!dryRun);
+    }
   });
 
   it.each([false, true])('resets the chip directly if the kernel reboot stalls (dryRun=%s)', (dryRun) => {
     const sh = buildAutoreflashScript(false, dryRun);
     expect(sh.match(/^ *reboot -f/gm)).toEqual(['  reboot -f']);
     expect(sh).toMatch(/reboot -f &\n  sleep 15\n  devmem 0x70170068 32 0\n  devmem 0x70170068 32 1\n/);
-    expect(sh.match(/sync\n(?:\n|.*log .*\n)*? *restart_camera$/gm)).toHaveLength(1);
+    // One call per partition type, after the volume has been synced.
+    expect(sh.match(/sync\n(?:\n|.*log .*\n)*? *restart_camera$/gm)).toHaveLength(2);
   });
 
-  it('rotates the Indoor (hwver=4) orientation by 180 degrees without sed and keeps the manifest valid', () => {
+  it('rotates Dropcam Pro (hwver=3) and Indoor (hwver=4) orientation without sed and keeps the manifest valid', () => {
     const sh = buildAutoreflashScript(false);
     expect(sh).not.toMatch(/\bsed\b/);
     const func = sh.match(/^rotate_180_orientation\(\) \{\n[\s\S]*?^\}$/m)![0];
-    const dir = mkdtempSync(join(tmpdir(), 'indoor-orientation-'));
+    const dir = mkdtempSync(join(tmpdir(), 'rotate-180-orientation-'));
     try {
       for (const mirrorMode of [0, 1, 2, 3] as const) {
         writeFileSync(join(dir, 'camera.conf'), buildCameraConf({ ...sampleCfg, mirrorMode }));
@@ -266,8 +270,39 @@ describe('payload and UBIFS autoreflash script generation', () => {
     } finally {
       rmSync(dir, { recursive: true });
     }
-    expect(sh).toContain('[ "$HWVER" = "4" ] && rotate_180_orientation');
-    expect(sh.indexOf('[ "$HWVER" = "4" ] && rotate_180_orientation')).toBeLessThan(sh.indexOf('# 5.'));
+    expect(sh.match(/^ +rotate_180_orientation$/gm)).toHaveLength(1);
+    expect(sh.indexOf('\n    rotate_180_orientation')).toBeLessThan(sh.indexOf('jffs2put install'));
+    expect(sh).toContain('case "$HWVER" in\n  3|4) rotate_180_orientation ;;\nesac');
+    expect(sh.indexOf('case "$HWVER" in\n  3|4) rotate_180_orientation ;;\nesac')).toBeLessThan(
+      sh.indexOf('# 5.'),
+    );
+  });
+
+  it.each([false, true])('fails before UBI attach when mtd9 has neither UBI# nor JFFS2 data (dryRun=%s)', (dryRun) => {
+    const sh = buildAutoreflashScript(false, dryRun);
+    const guard = 'fail "mtd9 has neither a UBI header nor JFFS2 data; refusing to attach UBI (a blank partition would be formatted)."';
+    expect(sh).toContain(guard);
+    expect(sh.indexOf(guard)).toBeLessThan(sh.indexOf('/usr/sbin/ubiatt2048'));
+  });
+
+  it('installs every payload file on JFFS2 with the boot hook last', () => {
+    const line = buildAutoreflashScript(false).split('\n').find((l) => l.includes('jffs2put install'))!;
+    const names = [...line.matchAll(/ ([\w.]+):\d{3}/g)].map((m) => m[1]);
+    expect(names).toHaveLength(11);
+    expect(new Set(names).size).toBe(11);
+    expect(names.at(-1)).toBe('ie_auto.sh');
+  });
+
+  it('embeds the jffs2put helper intact', async () => {
+    expect(await sha256Hex(JFFS2PUT_BIN)).toBe(JFFS2PUT_SHA256);
+  });
+
+  it('builds a read-only dry-run script that writes zero bytes to flash', () => {
+    const sh = buildAutoreflashScript(false, true);
+    expect(sh).toContain('mount -t ubifs -o ro ubi0:adc');
+    expect(sh).toContain('DRY-RUN PASSED');
+    expect(sh).not.toContain('mv -f');
+    expect(sh).not.toContain('.webflash.');
   });
 
   it('builds complete overlay entries with SHA256SUMS manifest', async () => {
@@ -282,6 +317,7 @@ describe('payload and UBIFS autoreflash script generation', () => {
     });
     const paths = entries.map((e) => e.path);
     expect(paths).toContain('usr/sbin/ubiatt2048');
+    expect(paths).toContain('usr/sbin/jffs2put');
     expect(paths).toContain('usr/bin/autoreflash.sh');
     expect(paths).toContain('payload/SHA256SUMS');
     expect(paths).toContain('payload/shadow');
