@@ -73,7 +73,7 @@ The local updater preserves Wi-Fi, passwords, orientation, bitrate and audio set
 | Symptom | First check |
 | --- | --- |
 | Camera missing from the USB picker | Use a data cable and a direct port. Repeat the button sequence. On Linux, follow the installer's USB permissions instructions and reconnect. |
-| Upload stalls at the fast loader | Reconnect in DFU mode and clear **Fast EP1 Bulk-OUT upload** under **Advanced Options**. [Reported workaround](https://github.com/hcampbell98/nest-cam-local/issues/1). |
+| Upload stalls at the fast loader | Reconnect in DFU mode, click **Connect Camera**, and leave **Fast EP1 Bulk-OUT upload** unchecked under **Advanced Options** (older builds enabled it by default). [Reported workaround](https://github.com/hcampbell98/nest-cam-local/issues/1). |
 | No Wi-Fi address after installation | Check the SSID and WPA2 settings. If the startup script runs, try [USB Ethernet recovery](docs/TROUBLESHOOTING.md). |
 | Video drops out after mounting | Try RTSP over TCP so the camera can adapt its bitrate. Check Wi-Fi signal and the Outdoor antenna connection. |
 | No audio | Check the selected audio mode and client support. For hiss or gaps on older builds, [update first](#update-an-installed-camera). |
