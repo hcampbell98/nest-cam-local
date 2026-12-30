@@ -196,6 +196,18 @@ describe('payload and UBIFS autoreflash script generation', () => {
     );
   });
 
+  it('keeps the WM8974 mixer and restart logic aligned with local_start.sh', () => {
+    const local = readFileSync(resolve(process.cwd(), '../local_start.sh'), 'utf8');
+    const generated = buildLocalStartSh();
+    const restartLoop = (script: string) => {
+      expect(script).toContain("set_mixer 'ALC Enable'");
+      expect(script).toContain("set_mixer 'Capture PGA'");
+      expect(script).toContain('mixer_reports_left=');
+      return script.slice(script.indexOf('mixer_reports_left=')).replace(/^ *#.*\n/gm, '');
+    };
+    expect(restartLoop(generated)).toBe(restartLoop(local));
+  });
+
   it('builds a safe UBIFS autoreflash script with VID-offset-2048 attach, ubidetach -d 0, and a hardware identity check', () => {
     const sh = buildAutoreflashScript(false, false);
     expect(sh).toContain('sha256sum -c SHA256SUMS');
@@ -234,28 +246,43 @@ describe('payload and UBIFS autoreflash script generation', () => {
     expect(sh.match(/sync\n(?:\n|.*log .*\n)*? *restart_camera$/gm)).toHaveLength(2);
   });
 
-  it('rotates only the Dropcam Pro orientation without sed and keeps the manifest valid', () => {
+  it('rotates Dropcam Pro (hwver=3) and Indoor (hwver=4) orientation without sed and keeps the manifest valid', () => {
     const sh = buildAutoreflashScript(false);
     expect(sh).not.toMatch(/\bsed\b/);
-    const func = sh.match(/^rotate_pro_orientation\(\) \{\n[\s\S]*?^\}$/m)![0];
-    const dir = mkdtempSync(join(tmpdir(), 'pro-orientation-'));
+    const func = sh.match(/^rotate_180_orientation\(\) \{\n[\s\S]*?^\}$/m)![0];
+    const dir = mkdtempSync(join(tmpdir(), 'rotate-180-orientation-'));
     try {
       for (const mirrorMode of [0, 1, 2, 3] as const) {
         writeFileSync(join(dir, 'camera.conf'), buildCameraConf({ ...sampleCfg, mirrorMode }));
         writeFileSync(join(dir, 'VERSION'), '1\n');
         execFileSync('sh', ['-c', 'sha256sum VERSION camera.conf > SHA256SUMS'], { cwd: dir });
-        execFileSync('sh', ['-c', `sed() { return 127; }\nfail() { exit 1; }\n${func}\nrotate_pro_orientation && cd "$PAYLOAD" && sha256sum -c SHA256SUMS`], {
-          env: { ...process.env, PAYLOAD: dir },
-        });
+        execFileSync(
+          'sh',
+          [
+            '-c',
+            `sed() { return 127; }\nfail() { exit 1; }\n${func}\nrotate_180_orientation && cd "$PAYLOAD" && sha256sum -c SHA256SUMS`,
+          ],
+          { env: { ...process.env, PAYLOAD: dir } },
+        );
         const want = buildCameraConf({ ...sampleCfg, mirrorMode: (3 - mirrorMode) as MirrorMode });
         expect(readFileSync(join(dir, 'camera.conf'), 'utf8')).toBe(want);
       }
     } finally {
       rmSync(dir, { recursive: true });
     }
-    expect(sh).toContain('[ "$HWVER" = "3" ] && rotate_pro_orientation');
-    expect(sh.match(/^ +rotate_pro_orientation$/gm)).toHaveLength(1);
-    expect(sh.indexOf('\n    rotate_pro_orientation')).toBeLessThan(sh.indexOf('jffs2put install'));
+    expect(sh.match(/^ +rotate_180_orientation$/gm)).toHaveLength(1);
+    expect(sh.indexOf('\n    rotate_180_orientation')).toBeLessThan(sh.indexOf('jffs2put install'));
+    expect(sh).toContain('case "$HWVER" in\n  3|4) rotate_180_orientation ;;\nesac');
+    expect(sh.indexOf('case "$HWVER" in\n  3|4) rotate_180_orientation ;;\nesac')).toBeLessThan(
+      sh.indexOf('# 5.'),
+    );
+  });
+
+  it.each([false, true])('fails before UBI attach when mtd9 has neither UBI# nor JFFS2 data (dryRun=%s)', (dryRun) => {
+    const sh = buildAutoreflashScript(false, dryRun);
+    const guard = 'fail "mtd9 has neither a UBI header nor JFFS2 data; refusing to attach UBI (a blank partition would be formatted)."';
+    expect(sh).toContain(guard);
+    expect(sh.indexOf(guard)).toBeLessThan(sh.indexOf('/usr/sbin/ubiatt2048'));
   });
 
   it('installs every payload file on JFFS2 with the boot hook last', () => {

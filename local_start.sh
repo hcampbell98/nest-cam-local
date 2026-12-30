@@ -37,6 +37,27 @@ if [ -x /mnt/dropcam/nest_onvif ] && ! pidof nest_onvif >/dev/null; then
   ) &
 fi
 
+# Report each control once until it recovers. Limit reports even if it
+# alternates between success and failure on every RTSP restart.
+mixer_reports_left=10
+mixer_failures=
+set_mixer() {
+  [ -n "$2" ] || return 0
+  case "$mixer_reports_left:$previous_mixer_failures" in
+    0:*|*"|$1|"*)
+      amixer -q sset "$1" "$2" 2>/dev/null && return 0
+      ;;
+    *)
+      amixer -q sset "$1" "$2" && return 0
+      mixer_reports_left=$((mixer_reports_left - 1))
+      if [ "$mixer_reports_left" = 0 ]; then
+        echo "Suppressing further mixer errors until local_start.sh restarts" >&2
+      fi
+      ;;
+  esac
+  mixer_failures="$mixer_failures|$1|"
+}
+
 # Start RTSP with the audio directions enabled for this installation.
 while true; do
   # The stock filesystem has a static /dev/iav node before its driver loads.
@@ -68,16 +89,18 @@ while true; do
   if [ -f /mnt/dropcam/camera.conf ]; then
     . /mnt/dropcam/camera.conf
   fi
+  previous_mixer_failures=$mixer_failures
+  mixer_failures=
   if command -v amixer >/dev/null 2>&1; then
     if [ "$USE_MIC" = 1 ]; then
-      [ -n "$MIC_ALC" ] && amixer -q sset 'ALC Enable Switch' "$MIC_ALC" 2>/dev/null || true
-      [ -n "$MIC_BOOST" ] && amixer -q sset 'Capture Boost(+20dB)' "$MIC_BOOST" 2>/dev/null || true
-      [ -n "$MIC_GAIN" ] && amixer -q sset 'Capture PGA Volume' "$MIC_GAIN" 2>/dev/null || true
+      set_mixer 'ALC Enable' "$MIC_ALC"
+      set_mixer 'Capture Boost(+20dB)' "$MIC_BOOST"
+      set_mixer 'Capture PGA' "$MIC_GAIN"
     fi
     if [ "$USE_SPEAKER" = 1 ]; then
       # Stock boot defaults leave PCM=215 (-20 dB) and Speaker=37 (-20 dB).
-      [ -n "$SPEAKER_PCM" ] && amixer -q sset 'PCM' "$SPEAKER_PCM" 2>/dev/null || true
-      [ -n "$SPEAKER_VOL" ] && amixer -q sset 'Speaker' "$SPEAKER_VOL" 2>/dev/null || true
+      set_mixer 'PCM' "$SPEAKER_PCM"
+      set_mixer 'Speaker' "$SPEAKER_VOL"
     fi
   fi
   # ABR scales MIN_BITRATE..MAX_BITRATE with Wi-Fi headroom.

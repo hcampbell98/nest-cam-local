@@ -311,7 +311,7 @@ function renderStep1(): string {
   return `
     <section class="card">
       <h2>1. Open Camera &amp; Enter DFU Mode</h2>
-      <p class="subtitle">Gen 1 Indoor (A0005) and Outdoor cameras are supported. <strong>Dropcam Pro support is experimental.</strong> The diagram and disassembly steps show the Outdoor model.</p>
+      <p class="subtitle">Gen 1 Indoor (A0005) and Outdoor cameras are supported. <strong>Dropcam Pro support is experimental.</strong> The diagram below shows the Outdoor model.</p>
 
       ${
         !webUsbOk
@@ -330,9 +330,10 @@ function renderStep1(): string {
       <div class="grid-2">
         <div>
           <ol class="checklist">
-            <li>Unplug the camera. <strong>Outdoor only:</strong> Pry off the adhered <strong>black "nest" cover</strong> with a thin shim (gentle heat helps soften the adhesive).</li>
-            <li><strong>Outdoor only:</strong> Remove the clear inner cap: unscrew the <strong>4 small Phillips screws</strong>, then carefully pry out the friction-fit cap. Go slowly and watch the <strong>Wi-Fi antenna lines</strong> around the edge so they stay attached.</li>
-            <li><strong>Hold the DFU button on the board</strong> while plugging the camera's USB into your PC.</li>
+            <li>Unplug the camera.</li>
+            <li><strong>Outdoor:</strong> Pry off the adhered <strong>black "nest" cover</strong> with a thin shim (gentle heat helps soften the adhesive), unscrew the <strong>4 small Phillips screws</strong>, and carefully pry out the friction-fit clear inner cap while watching the <strong>Wi-Fi antenna lines</strong> around the edge so they stay attached.</li>
+            <li><strong>Indoor (A0005, community-reported):</strong> Unscrew the <strong>4 small Phillips screws</strong> and disconnect the <strong>white Wi-Fi antenna wire</strong> from the board so the clear inner cap opens completely. Gently twist the PCB left and right to detach it from the thermal pads, then flip the board over to reach the reset/DFU button on the underside.</li>
+            <li><strong>Hold the DFU/reset button on the board</strong> while plugging the camera's USB into your PC.</li>
             <li><strong>Release after 2 seconds.</strong> The front LED stays off (<code>4255:0001</code>).</li>
           </ol>
           ${renderOsUsbHelp()}
@@ -646,7 +647,7 @@ function renderStep3(): string {
               ${
                 state.config.dryRun
                   ? 'This page cannot see the result. The camera should reboot by itself. If <code>10.9.9.1</code> still answers a ping, run <code>telnet 10.9.9.1</code> and read <code>/tmp/install.log</code>. If it says <code>DRY-RUN PASSED</code>, unplug the camera and plug it back in.'
-                  : 'This page cannot see the result. Wait for the camera to join Wi-Fi before you unplug USB and reassemble it. If <code>10.9.9.1</code> still answers a ping, run <code>telnet 10.9.9.1</code> and read <code>/tmp/install.log</code>. If it says <code>Finished</code>, unplug the camera and plug it back in.'
+                  : 'This page cannot see the result. Wait for the camera to join Wi-Fi before you unplug USB and reassemble it (on Indoor A0005, reattach the PCB to the thermal pads and click the white Wi-Fi antenna wire back onto its connector). If <code>10.9.9.1</code> still answers a ping, run <code>telnet 10.9.9.1</code> and read <code>/tmp/install.log</code>. If it says <code>Finished</code>, unplug the camera and plug it back in.'
               }
             </div>`
           : ''

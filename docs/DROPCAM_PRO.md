@@ -51,6 +51,10 @@ telnet 10.9.9.1
 cat /tmp/install.log /tmp/install_error.log
 ```
 
+On Windows 10/11, the Linux USB Ethernet gadget (`VID_0525&PID_A4A2`) is often bound silently as **USB Serial Device (COMx)** under **Ports (COM & LPT)** in Device Manager rather than under Network Adapters. Right-click that COM device, choose **Update driver -> Browse my computer for drivers -> Let me pick from a list -> Network adapters -> Microsoft -> Remote NDIS Compatible Device** (or **USB RNDIS6 Adapter**), then configure `10.9.9.2` / `255.255.255.0`.
+
+If the camera joins Wi-Fi and answers ping after a power cycle, but SSH, HTTP, RTSP, and USB Ethernet are all unreachable, the installer likely stopped before modifying flash and the camera is still booting stock firmware. Run a **Read-only dry-run**, leave the camera plugged in, and read `/tmp/install.log` and `/tmp/install_error.log` over `10.9.9.1`.
+
 `DRY-RUN PASSED` or `Installed all files` means it worked. Unplug the camera and plug it back in.
 
 `not enough empty flash blocks` means the partition is too full to install without erasing data. Report the full line. If the log says the flash state is unknown, leave the camera plugged in and ask for help on the pull request.

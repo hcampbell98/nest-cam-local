@@ -32,16 +32,16 @@ Open the [WebUSB installer](https://hcampbell98.github.io/nest-cam-local/) and u
 | --- | --- |
 | ![Clear cap, infrared ring and circuit board inside the Outdoor camera](docs/images/teardown-internals.jpg) | ![Small push button on the top edge of the Outdoor board](docs/images/dfu-button.jpg) |
 
-**Indoor A0005** — The enclosure differs. Locate the boot button on your unit before proceeding. The [Indoor discussion](https://github.com/hcampbell98/nest-cam-local/issues/6) covers results after installation. We don't have a verified Indoor teardown guide.
+**Indoor A0005** (community-reported via [#13](https://github.com/hcampbell98/nest-cam-local/issues/13)) — Unscrew the four small Phillips screws and disconnect the white Wi-Fi antenna wire from the board so the clear inner cap opens completely. Gently twist the PCB left and right to detach it from the thermal pads, then flip the board over to access the reset/DFU button on the underside. After flashing (with USB unplugged), carefully reattach the PCB to the thermal pads, press the white Wi-Fi antenna connector back onto the board until it clicks, replace the cap, and reinstall the screws.
 
 Hold the DFU button while plugging the camera into the computer. Release it after two seconds. The LED stays dark. Click **Connect Camera**, select the Ambarella USB device (`4255:0001`), then click **Continue**.
 
 ### 2. Configure and install
 
 1. Enter the Wi-Fi name and password. Choose an **ONVIF / RTSP** username and password for viewing, recording and updates. Set a separate **Root SSH Password** for administration.
-2. Choose **Normal** for an upright camera or **180°** for an upside-down mount. Audio defaults to **Off**. Select **Mic only** for sound with video, or **Two-way** for a client that supports talkback.
+2. Choose **Normal** for an upright camera or **180°** for an upside-down mount. The installer accounts for the Indoor A0005's rotated sensor automatically. Audio defaults to **Off**. Select **Mic only** for sound with video, or **Two-way** for a client that supports talkback.
 3. Use the download link in the installer to get GoPro Hero2 v312 (`HD2-firmware.bin`). Select the file and wait for **Verified**. The browser extracts two components needed to start the installer in memory. It doesn't install GoPro firmware on the camera.
-4. Click **Flash Camera**. Keep USB power connected through the reboot, even after the USB device disappears. When the installer finishes, wait for the camera to join your network before unplugging it.
+4. Click **Flash Camera**. Keep USB power connected through the reboot, even after the USB device disappears. When the installer finishes, wait for the camera to join your network before unplugging it (if it stays unresponsive after a minute, unplug and replug USB).
 
 For a read-only test, select **Read-only dry-run** in Advanced Options before step 4. The camera attempts to mount its configuration volume without writing changes. To install afterwards, reconnect in DFU mode and repeat with dry-run off.
 

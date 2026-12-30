@@ -132,6 +132,27 @@ export function buildLocalStartSh(config?: CameraConfig): string {
     '  ) &',
     'fi',
     '',
+    '# Report each control once until it recovers. Limit reports even if it',
+    '# alternates between success and failure on every RTSP restart.',
+    'mixer_reports_left=10',
+    'mixer_failures=',
+    'set_mixer() {',
+    '  [ -n "$2" ] || return 0',
+    '  case "$mixer_reports_left:$previous_mixer_failures" in',
+    '    0:*|*"|$1|"*)',
+    '      amixer -q sset "$1" "$2" 2>/dev/null && return 0',
+    '      ;;',
+    '    *)',
+    '      amixer -q sset "$1" "$2" && return 0',
+    '      mixer_reports_left=$((mixer_reports_left - 1))',
+    '      if [ "$mixer_reports_left" = 0 ]; then',
+    '        echo "Suppressing further mixer errors until local_start.sh restarts" >&2',
+    '      fi',
+    '      ;;',
+    '  esac',
+    '  mixer_failures="$mixer_failures|$1|"',
+    '}',
+    '',
     '# Start RTSP with the configured audio directions.',
     'while true; do',
     '  if ! grep -qw iav /proc/devices; then',
@@ -161,15 +182,18 @@ export function buildLocalStartSh(config?: CameraConfig): string {
     '  if [ -f /mnt/dropcam/camera.conf ]; then',
     '    . /mnt/dropcam/camera.conf',
     '  fi',
+    '  previous_mixer_failures=$mixer_failures',
+    '  mixer_failures=',
     '  if command -v amixer >/dev/null 2>&1; then',
     '    if [ "$USE_MIC" = 1 ]; then',
-    "      [ -n \"$MIC_ALC\" ] && amixer -q sset 'ALC Enable Switch' \"$MIC_ALC\" 2>/dev/null || true",
-    "      [ -n \"$MIC_BOOST\" ] && amixer -q sset 'Capture Boost(+20dB)' \"$MIC_BOOST\" 2>/dev/null || true",
-    "      [ -n \"$MIC_GAIN\" ] && amixer -q sset 'Capture PGA Volume' \"$MIC_GAIN\" 2>/dev/null || true",
+    "      set_mixer 'ALC Enable' \"$MIC_ALC\"",
+    "      set_mixer 'Capture Boost(+20dB)' \"$MIC_BOOST\"",
+    "      set_mixer 'Capture PGA' \"$MIC_GAIN\"",
     '    fi',
     '    if [ "$USE_SPEAKER" = 1 ]; then',
-    "      [ -n \"$SPEAKER_PCM\" ] && amixer -q sset 'PCM' \"$SPEAKER_PCM\" 2>/dev/null || true",
-    "      [ -n \"$SPEAKER_VOL\" ] && amixer -q sset 'Speaker' \"$SPEAKER_VOL\" 2>/dev/null || true",
+    '      # Stock boot defaults leave PCM=215 (-20 dB) and Speaker=37 (-20 dB).',
+    "      set_mixer 'PCM' \"$SPEAKER_PCM\"",
+    "      set_mixer 'Speaker' \"$SPEAKER_VOL\"",
     '    fi',
     '  fi',
     '  /mnt/dropcam/nest_rtsp -w 1920 -h 1080 -b "$MAX_BITRATE" --min-bitrate "$MIN_BITRATE" -p 554 -m "$MIRROR_MODE" --status-led "$STATUS_LED" $EXTRA_RTSP_ARGS "$@" >/dev/null 2>&1',
@@ -288,7 +312,7 @@ fail() {
   exit 1
 }
 
-# A Dropcam Pro stayed in this RAM kernel after "reboot -f". The kernel shuts down
+# Some A5s cameras stay in this RAM kernel after "reboot -f". The kernel shuts down
 # every driver before it resets the chip, so if that has not finished in 15 seconds,
 # write the same A5s soft-reset register the kernel uses.
 restart_camera() {
@@ -301,9 +325,9 @@ restart_camera() {
   devmem 0x70170068 32 1
 }
 
-# The Pro's sensor is mounted the other way up, so rotate the chosen orientation by 180 degrees.
+# Dropcam Pro (hwver=3) and Nest Cam Indoor (hwver=4) sensors are mounted 180 degrees from the Outdoor.
 # Uses pure POSIX shell + mv + sha256sum for the minimal RAM recovery initrd.
-rotate_pro_orientation() {
+rotate_180_orientation() {
   MODE=""
   while IFS='=' read -r k v; do
     [ "$k" = "MIRROR_MODE" ] && MODE="$v"
@@ -369,13 +393,16 @@ if [ "$(dd if=/dev/mtd9 bs=2048 count=1 2>/dev/null | head -c 4)" != "UBI#" ]; t
   cat /tmp/jffs2.log >> "$LOG"
   if [ "$RC" = "0" ]; then
     log "Found a Dropcam Pro (hwver=3) JFFS2 volume."
-    rotate_pro_orientation
+    rotate_180_orientation
 ${jffs2Block}
     sync
     restart_camera
     exit 0
   fi
-  grep -q 'no JFFS2 data' /tmp/jffs2.log || fail "JFFS2 check failed: $(tail -n 1 /tmp/jffs2.log)"
+  if grep -q 'no JFFS2 data' /tmp/jffs2.log; then
+    fail "mtd9 has neither a UBI header nor JFFS2 data; refusing to attach UBI (a blank partition would be formatted)."
+  fi
+  fail "JFFS2 check failed: $(tail -n 1 /tmp/jffs2.log)"
 fi
 
 # 3. Attach UBI on mtd9 with VID header offset 2048 (BusyBox 1.23 ubiattach omits -O 2048)
@@ -403,7 +430,9 @@ log "Mounted /dev/mtd9 UBIFS at $MNT."
 HWVER="$(tr -d '\\r\\n ' < "$MNT/hwver")"
 ${hwverCheck}
 log "Verified camera hwver=$HWVER."
-[ "$HWVER" = "3" ] && rotate_pro_orientation
+case "$HWVER" in
+  3|4) rotate_180_orientation ;;
+esac
 
 ${installBlock}
 `;
