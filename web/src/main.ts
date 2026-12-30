@@ -311,7 +311,7 @@ function renderStep1(): string {
   return `
     <section class="card">
       <h2>1. Open Camera &amp; Enter DFU Mode</h2>
-      <p class="subtitle">Gen 1 Indoor (A0005) and Outdoor cameras are supported. The diagram and disassembly steps show the Outdoor model.</p>
+      <p class="subtitle">Gen 1 Indoor (A0005) and Outdoor cameras are supported. The diagram below shows the Outdoor model.</p>
 
       ${
         !webUsbOk
@@ -330,9 +330,10 @@ function renderStep1(): string {
       <div class="grid-2">
         <div>
           <ol class="checklist">
-            <li>Unplug the camera. <strong>Outdoor only:</strong> Pry off the adhered <strong>black "nest" cover</strong> with a thin shim (gentle heat helps soften the adhesive).</li>
-            <li><strong>Outdoor only:</strong> Remove the clear inner cap: unscrew the <strong>4 small Phillips screws</strong>, then carefully pry out the friction-fit cap. Go slowly and watch the <strong>Wi-Fi antenna lines</strong> around the edge so they stay attached.</li>
-            <li><strong>Hold the DFU button on the board</strong> while plugging the camera's USB into your PC.</li>
+            <li>Unplug the camera.</li>
+            <li><strong>Outdoor:</strong> Pry off the adhered <strong>black "nest" cover</strong> with a thin shim (gentle heat helps soften the adhesive), unscrew the <strong>4 small Phillips screws</strong>, and carefully pry out the friction-fit clear inner cap while watching the <strong>Wi-Fi antenna lines</strong> around the edge so they stay attached.</li>
+            <li><strong>Indoor (A0005, community-reported):</strong> Unscrew the <strong>4 small Phillips screws</strong> and disconnect the <strong>white Wi-Fi antenna wire</strong> from the board so the clear inner cap opens completely. Gently twist the PCB left and right to detach it from the thermal pads, then flip the board over to reach the reset/DFU button on the underside.</li>
+            <li><strong>Hold the DFU/reset button on the board</strong> while plugging the camera's USB into your PC.</li>
             <li><strong>Release after 2 seconds.</strong> The front LED stays off (<code>4255:0001</code>).</li>
           </ol>
           ${renderOsUsbHelp()}
@@ -642,11 +643,11 @@ function renderStep3(): string {
       ${
         state.flashDone
           ? `<div class="banner ok">
-              <strong>${state.config.dryRun ? 'Dry-run complete! Safe to unplug USB.' : 'Flash complete! Safe to unplug USB.'}</strong>
+              <strong>${state.config.dryRun ? 'Dry-run window complete. Safe to unplug USB.' : 'Install window complete. Safe to unplug USB.'}</strong>
               ${
                 state.config.dryRun
-                  ? 'Camera verified UBIFS read-only and rebooted without modifying flash.'
-                  : 'Camera has finished installing to /mnt/dropcam and rebooted into local mode. You can now unplug USB and reassemble the front covers.'
+                  ? 'The camera should restart without modifying flash; if it has not restarted after a minute, unplug and replug USB.'
+                  : 'The camera should restart into local mode on its own; if it stays unresponsive after a minute, unplug and replug USB. With USB unplugged, you can now reassemble the camera (on Indoor A0005, reattach the PCB to the thermal pads and click the white Wi-Fi antenna wire back onto its connector).'
               }
             </div>`
           : ''
@@ -980,8 +981,8 @@ function startFinalizeCountdown(isSim: boolean): void {
       state.progressSent = state.progressTotal;
       appendLog(
         state.config.dryRun
-          ? 'Dry-run window complete. Camera rebooted without modifying flash; safe to unplug USB.'
-          : 'Install window complete! Camera has rebooted into local mode. Safe to unplug USB.',
+          ? 'Dry-run window complete. Safe to unplug USB (unplug and replug if the camera did not restart on its own).'
+          : 'Install window complete. Safe to unplug USB (unplug and replug if the camera did not restart on its own).',
       );
       render();
       return;

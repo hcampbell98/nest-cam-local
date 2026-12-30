@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
 import {
@@ -33,6 +35,7 @@ import {
   buildOverlayEntries,
   buildWpaSupplicantConf,
   type CameraConfig,
+  type MirrorMode,
 } from '../flasher/payload';
 
 describe('bootstrap extraction (prepare-bootstrap port)', () => {
@@ -218,6 +221,41 @@ describe('payload and UBIFS autoreflash script generation', () => {
     expect(sh).toContain('DRY-RUN PASSED');
     expect(sh).not.toContain('mv -f');
     expect(sh).not.toContain('.webflash.');
+  });
+
+  it.each([false, true])('resets the chip directly if the kernel reboot stalls (dryRun=%s)', (dryRun) => {
+    const sh = buildAutoreflashScript(false, dryRun);
+    expect(sh.match(/^ *reboot -f/gm)).toEqual(['  reboot -f']);
+    expect(sh).toMatch(/reboot -f &\n  sleep 15\n  devmem 0x70170068 32 0\n  devmem 0x70170068 32 1\n/);
+    expect(sh.match(/sync\n(?:\n|.*log .*\n)*? *restart_camera$/gm)).toHaveLength(1);
+  });
+
+  it('rotates the Indoor (hwver=4) orientation by 180 degrees without sed and keeps the manifest valid', () => {
+    const sh = buildAutoreflashScript(false);
+    expect(sh).not.toMatch(/\bsed\b/);
+    const func = sh.match(/^rotate_180_orientation\(\) \{\n[\s\S]*?^\}$/m)![0];
+    const dir = mkdtempSync(join(tmpdir(), 'indoor-orientation-'));
+    try {
+      for (const mirrorMode of [0, 1, 2, 3] as const) {
+        writeFileSync(join(dir, 'camera.conf'), buildCameraConf({ ...sampleCfg, mirrorMode }));
+        writeFileSync(join(dir, 'VERSION'), '1\n');
+        execFileSync('sh', ['-c', 'sha256sum VERSION camera.conf > SHA256SUMS'], { cwd: dir });
+        execFileSync(
+          'sh',
+          [
+            '-c',
+            `sed() { return 127; }\nfail() { exit 1; }\n${func}\nrotate_180_orientation && cd "$PAYLOAD" && sha256sum -c SHA256SUMS`,
+          ],
+          { env: { ...process.env, PAYLOAD: dir } },
+        );
+        const want = buildCameraConf({ ...sampleCfg, mirrorMode: (3 - mirrorMode) as MirrorMode });
+        expect(readFileSync(join(dir, 'camera.conf'), 'utf8')).toBe(want);
+      }
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+    expect(sh).toContain('[ "$HWVER" = "4" ] && rotate_180_orientation');
+    expect(sh.indexOf('[ "$HWVER" = "4" ] && rotate_180_orientation')).toBeLessThan(sh.indexOf('# 5.'));
   });
 
   it('builds complete overlay entries with SHA256SUMS manifest', async () => {
