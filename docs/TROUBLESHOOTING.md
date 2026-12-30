@@ -85,13 +85,13 @@ killall nest_onvif
 
 ### Video Is Upside-Down or Mirrored
 
-`local_start.sh` passes `-m 3` by default for an upside-down mount. Edit `/mnt/dropcam/local_start.sh` and change `-m 3` to:
-- `-m 0`: normal (upright)
-- `-m 1`: horizontal flip
-- `-m 2`: vertical flip
-- `-m 3`: 180-degree rotation
+Edit `/mnt/dropcam/camera.conf` (which is preserved across firmware updates) and set `MIRROR_MODE` to:
+- `0`: normal (upright on Outdoor `hwver=5`; 180° rotated on Indoor `hwver=4`)
+- `1`: horizontal flip
+- `2`: vertical flip
+- `3`: 180-degree rotation (upright on Indoor `hwver=4` if installed on an older release before automatic Indoor orientation)
 
-Then restart `nest_rtsp` (`killall nest_rtsp`).
+Then restart `nest_rtsp` (`killall nest_rtsp`) or reboot the camera.
 
 ### Colors Look Wrong (Purple/Green Tint)
 
